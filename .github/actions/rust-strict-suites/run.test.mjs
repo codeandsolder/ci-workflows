@@ -160,7 +160,7 @@ test('legacy native jobs explicitly select a mandatory dependency scan without s
   assert.match(workflow, /working-directories: .*inputs\.dependency-directories \|\| steps\.dependency-selection\.outputs\.directories/);
   const collect = workflow.slice(workflow.indexOf('      - name: Collect mandatory dependency scan'), workflow.indexOf('      - name: Finalize mandatory sccache'));
   assert(!collect.includes('continue-on-error'));
-  assert.match(collect, /publish: \$\{\{ !cancelled\(\) \}\}/);
+  assert.match(collect, /publish: \$\{\{ job\.status != 'cancelled' \}\}/);
   const standalone = readFileSync(new URL('../../workflows/rust-dependency-gate.yml', import.meta.url), 'utf8');
   assert.match(standalone, /working-directories: .*inputs\.working-directories/);
   assert.match(standalone, /repository-path: \.ci-workflows/);

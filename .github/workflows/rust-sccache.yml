@@ -475,7 +475,7 @@ jobs:
         with:
           mode: finish
           scan-state: ${{ steps.dependency-scan.outputs.scan-state }}
-          publish: ${{ !cancelled() }}
+          publish: ${{ job.status != 'cancelled' }}
 
       - name: Finalize mandatory sccache
         if: always()
