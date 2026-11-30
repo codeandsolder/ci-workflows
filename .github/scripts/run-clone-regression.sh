@@ -88,7 +88,10 @@ trap 'rm -rf -- "$scratch"' EXIT
 archive="${5:-$scratch/doppelscan.tar.gz}"
 if [[ ! -f "$archive" ]]; then
   url="https://github.com/CMaintz/doppelscan/releases/download/v${version}/doppelscan-v${version}-${target}.tar.gz"
-  curl --fail --location --silent --show-error --retry 3 --connect-timeout 20 --max-time 120 \
+  # Release redirects can fail with nonstandard HTTP errors (e.g. 618).
+  # Retrying this idempotent download is safe; the archive remains pinned.
+  curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+    --retry-max-time 120 --connect-timeout 20 --max-time 120 \
     "$url" --output "$scratch/download.tar.gz"
   printf '%s  %s\n' "$archive_sha256" "$scratch/download.tar.gz" | sha256sum --check --status ||
     fail "doppelscan release archive SHA256 mismatch"
