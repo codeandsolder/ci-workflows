@@ -1,5 +1,6 @@
 use crate::{
     shell::{Scanner, cargo_action_compiles, working_dir},
+    workflow::{external_ref, full_sha, pinned},
     yaml::{Node, field, get, parse_with_merges, scalar},
 };
 use std::{
@@ -56,26 +57,6 @@ impl ProviderCheckouts {
             .iter()
             .any(|path| uses == format!("{path}.github/actions/{action}"))
     }
-}
-
-fn external_ref<'a>(uses: &'a str, prefix: &str) -> Option<&'a str> {
-    let rest = uses.strip_prefix(prefix)?;
-    Some(
-        rest.split_once(" #")
-            .map_or(rest, |(value, _)| value)
-            .trim(),
-    )
-}
-
-fn full_sha(value: &str) -> bool {
-    value.len() == 40
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn pinned(uses: &str, prefix: &str) -> bool {
-    external_ref(uses, prefix).is_some_and(full_sha)
 }
 
 fn reusable_violation(uses: &str, strict_ref: Option<&str>) -> Option<String> {

@@ -1,14 +1,18 @@
 mod cache;
 mod cargo_affected;
 mod checklist_labels;
+mod ci_plan;
 mod clones;
 mod concurrency;
+mod expressions;
 mod quarantine;
 mod renovate_recheck;
 mod runner_admission;
 mod rust_tests;
 mod shell;
 mod stable_review;
+mod workflow;
+mod workflow_inputs;
 mod workspace;
 mod yaml;
 
@@ -23,6 +27,14 @@ use std::{
 // filesystem traversal or additional native arguments.
 fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
     match policy {
+        "ci-contract" => {
+            workflow_inputs::execute()?;
+            return Ok(true);
+        }
+        "ci-plan" | "ci-verify" => {
+            ci_plan::execute(policy)?;
+            return Ok(true);
+        }
         "cargo-affected-plan" | "cargo-affected-args" => {
             cargo_affected::decide(policy)?;
             return Ok(true);

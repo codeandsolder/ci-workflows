@@ -1,0 +1,74 @@
+# Shared local CI planning and evidence
+
+The digest-verified Rust/WASI module now owns the routine branch-push job
+inventory, immutable provider references, reusable workflow input contracts,
+dependency ordering and evidence verification. It shares Saphyr parsing,
+event declarations and SHA validation with the existing concurrency and
+sccache policies. No Python or new Cargo dependency is used.
+
+The host reads **committed** workflow YAML and the native toolchain manifest
+at an immutable candidate commit, not mutable checkout contents. Supply the
+actual previous target SHA; the candidate must descend from it. All tracked
+workflow filenames are discovered. Tag-only workflows and false job
+conditions are recorded as skipped, not silently discarded.
+
+From a checkout of the provider, inspect a caller's plan:
+
+~~~sh
+node policy-wasm/ci-plan.mjs plan policy-wasm/module.json /caller BASE_SHA HEAD_SHA main
+~~~
+
+Resolve a pinned reusable workflow's typed string/boolean/number inputs,
+defaults and nested immutable shared workflow/action references:
+
+~~~sh
+node policy-wasm/ci-plan.mjs contract policy-wasm/module.json /caller /provider/workflow.yml '{"allow-test-panics":"true"}'
+~~~
+
+The local Linux host adapter consumes the plan and the same pinned scripts
+as hosted workflows. Use the managed Rust wrapper and an isolated Cargo
+target directory, as with the campaign validator. The two repository
+arguments are Git mirrors of rust-skills2 and ci-workflows; missing pinned
+commits are fetched from their origin, archived outside the caller, and
+removed after the check.
+
+~~~sh
+cd /caller
+bash /provider/scripts/local-ci.sh BASE_SHA main /mirrors/rust-skills2 /mirrors/ci-workflows source-quality clone-regression quarantine strict-rust rust-sccache
+~~~
+
+The optional operation names are mandatory coverage requirements; removing
+a required job from the caller cannot make validation succeed. The adapter
+checks the caller's tracked tree before and after the run. Each completed
+job is recorded by workflow path and job ID. The report binds the exact
+base/head, branch, native compiler channel and pinned plan. The runner
+logs the compiler version and the verified report. Independently validate
+a saved report against the same immutable Git candidate:
+
+~~~sh
+node /provider/policy-wasm/ci-plan.mjs verify /provider/policy-wasm/module.json /caller report.json
+~~~
+
+This is execution completeness verification for a trusted runner, not a
+cryptographic attestation that someone else's claimed tests were executed.
+
+## Scope of the first implementation
+
+The supported event is a routine push to an existing branch. Conditions
+support boolean logic, equality, string literals, known push contexts and
+parentheses. Branch filters support literal names and ordinary star globs;
+path filters, matrix expressions, arbitrary inline jobs and unsupported
+conditions fail closed. Only the canonical checkout plus release-age action
+is recognized as an inline job. Reusable workflow inputs are validated
+against their actual pinned provider definitions, not hardcoded defaults.
+
+The first host adapter supports standalone source/clone/concurrency gates,
+canonical quarantine, standalone strict Rust (including separate fuzz
+scopes), independent metadata scans and native Rust caller commands.
+Integrated strict/test suites, extra toolchain targets, Java/WGSL execution,
+release jobs, and non-native runners are not yet locally implemented. A
+required unsupported operation is an error. Future changes should extend
+the shared provider's validation entrypoints rather than add a second
+Actions emulator. Hosted workflows still own their orchestration until
+they adopt the shared plan contract; the local adapter reuses their
+implementation scripts rather than claiming complete hosted parity.

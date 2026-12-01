@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+# Host adapter for a WASI-produced immutable routine validation plan.
+# No workflow decisions in shell: use the pinned provider contracts and their
+# existing native validation entrypoints. Unsupported capabilities fail closed.
+set -euo pipefail
+[[ $# -ge 4 ]] || { echo "usage: $0 BASE_SHA TARGET_BRANCH RUST_SKILLS2_REPO CI_WORKFLOWS_REPO [REQUIRED_KIND...]" >&2; exit 2; }
+base=$1
+branch=$2
+skills_repo=$(realpath "$3")
+shared_repo=$(realpath "$4")
+shift 4
+provider=$(cd -- "$(dirname -- "$0")/.." && pwd)
+planner="$provider/policy-wasm/ci-plan.mjs"
+module="$provider/policy-wasm/module.json"
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+head=$(git rev-parse HEAD)
+clean_candidate() {
+    [[ -z "$(git status --porcelain --untracked-files=all)" ]] || { echo "local CI requires a clean committed candidate" >&2; exit 2; }
+    [[ "$(git rev-parse HEAD)" == "$head" ]]
+}
+clean_candidate
+: "${CARGO_TARGET_DIR:?isolated campaign build directory required}"
+scratch=$(mktemp -d "$(dirname "$CARGO_TARGET_DIR")/local-ci.XXXXXXXX")
+cleanup() {
+    local rc=$?
+    if [[ -f "$scratch/summary.md" ]]; then cat "$scratch/summary.md"; fi
+    if [[ -f "$scratch/report.json" ]]; then cat "$scratch/report.json"; fi
+    rm -rf -- "$scratch"
+    return "$rc"
+}
+trap cleanup EXIT
+export GITHUB_WORKSPACE="$root" RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary.md"
+node "$planner" plan "$module" "$root" "$base" "$head" "$branch" >"$scratch/plan.json"
+jq -c '{base,head,branch,jobs:[.jobs[]|{id,kind,ref}],skipped}' "$scratch/plan.json"
+for required in "$@"; do
+    jq -e --arg kind "$required" 'any(.jobs[]; .kind==$kind)' "$scratch/plan.json" >/dev/null || { echo "missing required CI operation: $required" >&2; exit 2; }
+done
+printf '{}\n' >"$scratch/results.json"
+
+fail() { printf 'local CI: %s\n' "$*" >&2; exit 2; }
+materialize() {
+    local mirror=$1 sha=$2 dest=$3
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+    if [[ ! -d "$dest" ]]; then
+        git -C "$mirror" cat-file -e "$sha^{commit}" 2>/dev/null ||
+            git -C "$mirror" fetch --no-tags origin "$sha"
+        mkdir "$dest"
+        git -C "$mirror" archive "$sha" | tar -xf - -C "$dest"
+    fi
+}
+shared_checkout() {
+    shared="$scratch/shared-$1"
+    materialize "$shared_repo" "$1" "$shared"
+}
+skills_checkout() {
+    gate="$scratch/skills-$1"
+    materialize "$skills_repo" "$1" "$gate"
+}
+# The module resolves typed defaults and exact nested workflow references.
+resolve_contract() {
+    local file=$1
+    contract=$(node "$planner" contract "$module" "$root" "$file" "$(jq -c .options <<<"$entry")")
+}
+only_inputs() {
+    local allowed actual
+    allowed=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length>0))')
+    actual=$(jq -c --argjson allowed "$allowed" '.inputs | keys - $allowed' <<<"$contract")
+    [[ "$actual" == '[]' ]] || fail "unsupported provider input contract: $actual"
+}
+input() { jq -er --arg key "$1" '.inputs[$key] | if . == null then error("missing workflow input") else tostring end' <<<"$contract"; }
+reference() { jq -er --arg key "$1" '.references[$key] | strings' <<<"$contract"; }
+# jq -e considers a boolean false an error. input() returns its string form,
+# so false remains distinct from missing data or failed command execution.
+require_input() {
+    local key=$1 expected=$2 actual
+    actual=$(input "$key")
+    [[ "$actual" == "$expected" ]] || fail "unsupported $key=$actual"
+}
+quality_tool() {
+    local tool=$1
+    bash "$shared/languages/tools/install.sh" "$tool" "$scratch/tools/$ref/$tool"
+}
+dependencies() {
+    local directories=$1 dep="$shared/.github/actions/rust-dependency-quality" output binary
+    output=$(mktemp "$scratch/anoint-output.XXXXXXXX")
+    GITHUB_OUTPUT="$output" node "$dep/install-anoint.mjs"
+    binary=$(sed -n 's/^binary=//p' "$output")
+    [[ -x "$binary" ]]
+    DEPENDENCY_DIRECTORIES="$directories" DEPENDENCY_ANOINT_BINARY="$binary" node "$dep/run.mjs"
+}
+metadata_dependencies() (
+    local channel
+    channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$shared")
+    rustc "+$channel" --version
+    export RUSTUP_TOOLCHAIN="$channel"
+    dependencies "$1"
+)
+compiler() {
+    : "${RUSTC_WRAPPER:?managed sccache required}"
+    : "${RUSTUP_TOOLCHAIN:?campaign compiler required}"
+    local requested=$1 actual
+    actual=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "$requested" "$root")
+    [[ "$actual" == "$RUSTUP_TOOLCHAIN" ]] || fail "local compiler $RUSTUP_TOOLCHAIN differs from $actual"
+    rustc "+$actual" --version
+}
+native_prerequisites() {
+    local packages=$1
+    # Provision project runtime using the same managed entrypoint as CI.
+    # Host package installation is deliberately explicit, not performed here.
+    [[ -z "$packages" ]] || fail "provision declared host packages before local CI: $packages"
+    bash "$shared/.github/actions/native-packages/prepare.sh" managed .sccache-runtime-packages ""
+}
+strict_job() {
+    local strict_ref=$1 policy_ref dep_ref inline_ref directory args panics requested
+    skills_checkout "$strict_ref"
+    resolve_contract "$gate/.github/workflows/strict-rust.yml"
+    only_inputs rust-toolchain working-directory cargo-args rust-targets checkout-submodules apt-packages ban-python-outside-ci python-ci-paths allow-test-panics dependency-quality
+    policy_ref=$(reference codeandsolder/ci-workflows/.github/actions/resolve-rust-toolchain)
+    shared_checkout "$policy_ref"
+    for action in workflow-concurrency-policy rust-ci-sccache-policy; do
+        [[ "$(reference "codeandsolder/ci-workflows/.github/actions/$action")" == "$policy_ref" ]] ||
+            fail "mixed strict policy references: $action"
+    done
+    requested=$(input rust-toolchain)
+    compiler "$requested"
+    require_input checkout-submodules false
+    require_input rust-targets ""
+    native_prerequisites "$(input apt-packages)"
+    RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI="$(input ban-python-outside-ci)" \
+        RUST_SKILLS2_PYTHON_CI_PATHS="$(input python-ci-paths)" bash "$gate/scripts/strict_python.sh"
+    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+    remote=$(git remote get-url origin)
+    repository=${remote%.git}; repository=${repository##*github.com/}; repository=${repository##*github.com:}
+    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" sccache "$root" "$strict_ref" "$repository"
+    directory=$(input working-directory)
+    args=$(input cargo-args)
+    panics=$(input allow-test-panics)
+    if [[ "$(input dependency-quality)" == true ]]; then
+        dep_ref=$(jq -r '.references["codeandsolder/ci-workflows/.github/workflows/rust-dependency-gate.yml"] // ""' <<<"$contract")
+        inline_ref=$(jq -r '.references["codeandsolder/ci-workflows/.github/actions/rust-dependency-quality"] // ""' <<<"$contract")
+        if [[ -n "$dep_ref" && -z "$inline_ref" ]]; then
+            (shared_checkout "$dep_ref"; metadata_dependencies "$(jq -cn --arg d "$directory" '[$d]')")
+        elif [[ -n "$inline_ref" && -z "$dep_ref" ]]; then
+            (shared_checkout "$inline_ref"; dependencies "$(jq -cn --arg d "$directory" '[$d]')")
+        else
+            fail "ambiguous or unavailable strict dependency contract"
+        fi
+    fi
+    RUST_SKILLS2_WORKING_DIRECTORY="$directory" RUST_SKILLS2_CARGO_ARGS="$args" \
+        RUST_SKILLS2_ALLOW_TEST_PANICS="$panics" bash "$gate/scripts/strict_clippy.sh" --toolchain "$RUSTUP_TOOLCHAIN"
+}
+source_job() {
+    local manifest="$scratch/languages-$ref.json" binary format
+    resolve_contract "$shared/.github/workflows/source-quality.yml"
+    only_inputs java shell shell-format javascript wgsl python-quality
+    node "$shared/languages/detect.mjs" "$root" "$manifest"
+    if [[ "$(input java)" == true ]] && jq -e .has_java "$manifest" >/dev/null; then fail "Java quality host adapter unavailable"; fi
+    if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then fail "WGSL quality host adapter unavailable"; fi
+    if [[ "$(input shell)" == true ]] && jq -e .has_shell "$manifest" >/dev/null; then
+        binary=$(quality_tool shellcheck)
+        node "$shared/languages/run.mjs" shellcheck "$manifest" "$binary"
+        binary=$(quality_tool shfmt)
+        format=()
+        if [[ "$(input shell-format)" == true ]]; then format=(--format); fi
+        node "$shared/languages/run.mjs" shfmt "$manifest" "$binary" "${format[@]}"
+    fi
+    if [[ "$(input javascript)" == true ]] && jq -e .has_javascript "$manifest" >/dev/null; then
+        binary=$(quality_tool oxlint)
+        node "$shared/languages/run.mjs" javascript "$manifest" "$binary"
+    fi
+    if [[ "$(input python-quality)" == true ]] && jq -e .has_python "$manifest" >/dev/null; then
+        skills_checkout "$(reference codeandsolder/rust-skills2/.github/actions/python-strict)"
+        RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI=false bash "$gate/scripts/strict_python.sh"
+    fi
+}
+rust_job() {
+    local flags command prepare
+    resolve_contract "$shared/.github/workflows/rust-sccache.yml"
+    only_inputs prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server
+    require_input validation-tier routine
+    require_input cache-execution native
+    require_input checkout-submodules false
+    require_input strict-suites ""
+    require_input test-suites ""
+    require_input dependency-directories ""
+    require_input rust-components ""
+    require_input rust-targets ""
+    require_input uv-version ""
+    require_input node-version ""
+    require_input isolate-public-sccache-server false
+    require_input runner ubuntu-24.04
+    compiler "$(input rust-toolchain)"
+    native_prerequisites "$(input apt-packages)"
+    flags=$(input rustflags)
+    if [[ "$flags" == auto ]]; then
+        [[ $(uname -m) == x86_64 ]] || fail "auto Rust flags require supported native architecture"
+        flags="-C target-cpu=x86-64-v2"
+    fi
+    prepare=$(input prepare-command)
+    command=$(input command)
+    [[ -n "$command" || -n "$prepare" ]] || fail "empty Rust validation operation"
+    RUSTFLAGS="$flags" bash -euo pipefail -c "$prepare"$'\n'"$command"
+}
+while IFS= read -r entry; do
+    ref=$(jq -er .ref <<<"$entry")
+    id=$(jq -er .id <<<"$entry")
+    kind=$(jq -er .kind <<<"$entry")
+    echo "local CI: $id ($kind) @ $ref"
+    (
+        if [[ "$kind" == strict-rust ]]; then
+            strict_job "$ref"
+            exit
+        fi
+        shared_checkout "$ref"
+        case "$kind" in
+            source-quality) source_job ;;
+            clone-regression)
+                resolve_contract "$shared/.github/workflows/clone-regression.yml"
+                only_inputs
+                bash "$shared/.github/scripts/run-clone-regression.sh" "$root" "$scratch/clones-$ref" "$base" ""
+                ;;
+            quarantine)
+                # The local branch-push plan owns the exact comparison SHA.
+                [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
+                node "$shared/policy-wasm/quarantine.mjs" "$shared/policy-wasm/module.json" "$base" 72 auto
+                ;;
+            workflow-concurrency)
+                resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"
+                only_inputs runner
+                require_input runner auto
+                node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+                binary=$(quality_tool actionlint)
+                bash "$shared/languages/actionlint/run.sh" "$root" "$binary" "$shared/languages/actionlint/actionlint.yaml"
+                ;;
+            rust-dependency-gate)
+                resolve_contract "$shared/.github/workflows/rust-dependency-gate.yml"
+                only_inputs working-directories checkout-submodules
+                require_input checkout-submodules false
+                metadata_dependencies "$(input working-directories)"
+                ;;
+            rust-sccache) rust_job ;;
+            *) fail "unsupported invocation: $kind" ;;
+        esac
+    )
+    jq --arg id "$id" '.[$id]=true' "$scratch/results.json" >"$scratch/results.tmp"
+    mv "$scratch/results.tmp" "$scratch/results.json"
+done < <(jq -c '.jobs[]' "$scratch/plan.json")
+clean_candidate
+compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
+if [[ -n "$compiler_channel" ]]; then [[ "$compiler_channel" == "$RUSTUP_TOOLCHAIN" ]]; rustc +"$RUSTUP_TOOLCHAIN" -vV; fi
+jq -n --arg compiler "$compiler_channel" --slurpfile plan "$scratch/plan.json" --slurpfile results "$scratch/results.json" \
+    '{plan:$plan[0],base:$plan[0].base,head:$plan[0].head,compiler:(if $compiler=="" then null else $compiler end),results:$results[0]}' >"$scratch/report.json"
+node "$planner" verify "$module" "$root" "$scratch/report.json"
