@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -45,17 +45,21 @@ if (operation === 'pack') {
   console.log('Packaged policy from ' + compiler + ': ' + manifest.wasm_sha256);
 } else {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  await loadModule(manifestPath);
+  const bundled = await loadModule(manifestPath);
+  const identical = bundled.equals(raw);
   if (manifest.source_sha256 !== source_sha256) {
     throw new Error('bundled policy is stale: regenerate it from the current guest sources');
   }
   if (manifest.compiler === compiler) {
-    if (manifest.wasm_sha256 !== sha256(raw)) {
+    if (!identical) {
       throw new Error('bundled policy differs from the same compiler and source build');
     }
     console.log('Bundled module is byte-identical to the provider build.');
   } else {
     console.log('Bundled module was built with ' + manifest.compiler +
-      '; source digest verified; validate both modules against the policy fixtures.');
+      '; source digest verified.');
+  }
+  if (process.env.GITHUB_OUTPUT) {
+    await appendFile(process.env.GITHUB_OUTPUT, 'identical=' + identical + '\n');
   }
 }

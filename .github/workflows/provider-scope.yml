@@ -25,6 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Classification compares commit trees. Only the classifier and its
+          # manifest need to be present in the working tree.
+          sparse-checkout: |
+            /.github/scripts/provider-scope.mjs
+            /.github/provider-validation-scopes.json
+          sparse-checkout-cone-mode: false
           fetch-depth: 2
           persist-credentials: false
       - name: Determine whether this validation suite is required
