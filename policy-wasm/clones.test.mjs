@@ -118,3 +118,38 @@ test('consumer receives a complete structured JSON classification without Python
   assert.deepEqual(parsed.resolved, []);
   assert.equal(typeof parsed.note, 'string');
 });
+
+test('only all-declaration clone groups receive structural advisory classification', t => {
+  const root = workspace(t, 'ci-policy-clones-');
+  write(root, 'src/a.rs', [
+    'struct A<T> {',
+    '    first: T,',
+    '    second: T,',
+    '}',
+    'struct B {',
+    '    items: [u8; {',
+    '        2 + 3',
+    '    }],',
+    '}',
+    'fn calculate() {',
+    '    let _ = 2 + 3;',
+    '}',
+  ].join('\n'));
+  write(root, 'src/b.rs', 'union U {\n a: u32,\n b: u8,\n}\n');
+  const forged = group(150, 'abcdef123459', [['src/a.rs',2,3], ['src/a.rs',11,11]]);
+  forged.policy_declaration_only = true;
+  const result = classify(root, report(
+    group(150, 'abcdef123456', [['src/a.rs',2,3], ['src/b.rs',2,3]]),
+    group(150, 'abcdef123457', [['src/a.rs',2,3], ['src/a.rs',7,7]]),
+    group(150, 'abcdef123458', [['src/a.rs',1,3], ['src/b.rs',2,3]]),
+    forged,
+  ));
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.policy.blocking, 3);
+  assert.equal(data.policy.advisory, 1);
+  assert.equal(data.smaller[0].fingerprint, 'abcdef123456');
+  assert.equal(data.smaller[0].policy_declaration_only, true);
+  assert.ok(data.new.every(item => !Object.hasOwn(item, 'policy_declaration_only')));
+  assert.match(data.note, /structurally proven/);
+});

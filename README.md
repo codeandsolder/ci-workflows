@@ -545,6 +545,18 @@ are excluded to avoid noise. Inline Rust unit tests remain scanned and reported.
 Caller-specific paths can still be excluded with the newline-separated
 `exclude-globs` input, but this suppresses both discovery and blocking.
 
+### Rust declaration-only matches
+
+The classifier recognizes clone groups composed entirely of named or tuple
+struct, union, or enum-variant field declarations. It parses Rust source and
+requires every reported line to lie within a field list, excluding expressions,
+attributes, macros, and unparsed syntax. These structural matches remain in the
+advisory JSON with `policy_declaration_only: true`, even when they exceed
+the token threshold. Mixed executable/declaration groups, ambiguous syntax,
+missing sources, and occurrences crossing a declaration boundary retain the
+ordinary blocking policy. This is a fixed central classification, not a
+caller-controlled exclusion or fingerprint exception.
+
 ### Reviewed fingerprint exceptions
 
 For intentional duplication that **should be retained**, place a documented
