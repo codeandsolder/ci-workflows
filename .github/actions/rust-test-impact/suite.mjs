@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { extractTimings, prepareTimings, timingScopeKey } from './timings.mjs';
 import { archiveArgs, installArchivedCollector, mergeArgs, phaseContext, publishArchive, restoreAssets, shardArgs, shardDirectories } from './shards.mjs';
 
 // Immutable reviewed contribution pin. Migrate to upstream only after the
@@ -11,7 +12,7 @@ export const nextestVersion = "0.9.152";
 
 export const collector = {
   repository: 'https://github.com/codeandsolder/cargo-affected.git',
-  revision: '4450d174cce09375a6144f3dd08acad10597967a',
+  revision: '6dd9b5196d3726500b410f37e8793dacea87d41d',
 };
 
 const reserved = new Set([
@@ -35,7 +36,7 @@ function argumentsArray(value, name) {
 function parseSuite(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('test-suite must be a JSON object');
   for (const key of Object.keys(config)) {
-    if (!['name', 'directory', 'cargo', 'nextest', 'doctests', 'coverage', 'continuous', 'coverage-workspace-root'].includes(key)) throw new Error('Unknown test-suite key: ' + key);
+    if (!['name', 'directory', 'cargo', 'nextest', 'doctests', 'coverage', 'continuous', 'coverage-workspace-root', 'timing-seed'].includes(key)) throw new Error('Unknown test-suite key: ' + key);
   }
   const name = config.name;
   if (typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name)) throw new Error('test-suite name must be a filesystem-safe identifier');
@@ -51,10 +52,17 @@ function parseSuite(config) {
   if (coverageRoot !== null && (typeof coverageRoot !== 'string' || !isAbsolute(coverageRoot) || coverageRoot === sep || /[\r\n\0]/.test(coverageRoot))) {
     throw new Error('coverage-workspace-root must be an absolute non-root source prefix');
   }
+  const timingSeed = config['timing-seed'] ?? null;
+  if (timingSeed !== null && (typeof timingSeed !== 'string' || !timingSeed ||
+      isAbsolute(timingSeed) || /[\r\n\0]/.test(timingSeed) ||
+      timingSeed.split(/[\\/]/).includes('..'))) {
+    throw new Error('timing-seed must be a workspace-relative file');
+  }
   return {
     name,
     directory,
     'coverage-workspace-root': coverageRoot,
+    'timing-seed': timingSeed,
     cargo: argumentsArray(config.cargo ?? ['--workspace', '--locked'], 'cargo'),
     nextest: argumentsArray(config.nextest ?? [], 'nextest'),
     doctests: config.doctests == null ? null : argumentsArray(config.doctests, 'doctests'),
@@ -176,6 +184,12 @@ function prepare(suites, context) {
   const target = process.env.CARGO_TARGET_DIR;
   if (!target || !isAbsolute(target)) throw new Error('Unified test suites require the provider runner-local Cargo target directory');
   const baselineDir = join(target, 'test-impact-baselines', group);
+  const timingGroup = digest(timingScopeKey(
+    compiler.map(({suite, cwd}) => ({suite, workspace: relative(root, cwd)})),
+    [process.platform, process.arch, process.env.ImageOS ?? '', nextestVersion,
+      process.env.RUSTFLAGS ?? '', process.env.CARGO_ENCODED_RUSTFLAGS ?? '', process.env.CARGO_BUILD_TARGET ?? ''],
+  ));
+  const timingDir = join(target, 'test-impact-timings', timingGroup);
   const entries = compiler.map(({ suite, cwd, version }) => {
     const scope = digest([identity, version, relative(root, cwd), suite.name, suite.cargo, suite.nextest, suite.continuous, suite['coverage-workspace-root']]);
     const stateDir = suiteStateDirectory(target, relative(root, cwd), suite.name);
@@ -185,15 +199,18 @@ function prepare(suites, context) {
     if (suite.coverage) mkdirSync(coverageDir);
     return {
       suite, cwd, stateDir, impactDir, coverageDir,
-      baseline: join(baselineDir, scope + '.db'),
+      baseline: join(baselineDir, scope + '.db'), timing: join(timingDir, suite.name + '.json'),
     };
   });
   mkdirSync(baselineDir, { recursive: true });
+  mkdirSync(timingDir, { recursive: true });
   const plan = join(dir, 'plan.json');
   writeFileSync(plan, JSON.stringify({ entries, baselineDir, context }));
   const outputs = {
     prefix: 'rust-test-impact-v3-' + group + '-',
     'baseline-dir': baselineDir,
+    'timing-dir': timingDir,
+    'timing-prefix': 'rust-test-timings-v1-' + timingGroup + '-',
     plan,
     'impact-dir': impact,
     'coverage-dir': coverage,
@@ -302,10 +319,13 @@ function checkCheckout(cwd, phase) {
 async function executeArchive(plan) {
   const { context: ctx } = plan;
   mkdirSync(ctx.archiveRoot);
-  for (const { suite, cwd, stateDir } of plan.entries) {
+  for (const entry of plan.entries) {
+    const { suite, cwd, stateDir } = entry;
     checkCheckout(cwd, suite.name + ' archive preflight');
     const dir = join(ctx.archiveRoot, suite.name);
     mkdirSync(dir);
+    const measured = prepareTimings(entry, join(dir, 'timings.json'), logWarning);
+    process.stdout.write(suite.name + ': loaded ' + measured + ' historical test durations\n');
     invoke(archiveArgs(suite, stateDir, join(dir, 'tests.tar.zst')), { cwd });
     if (suite.doctests !== null) invoke(['test', '--doc', ...suite.doctests], { cwd });
     checkCheckout(cwd, suite.name + ' archive');
@@ -325,7 +345,7 @@ function executeShard(plan) {
     try {
       checkCheckout(cwd, suite.name + ' shard preflight');
       runLogged(shardArgs(suite, stateDir, join(ctx.archiveRoot, suite.name, 'tests.tar.zst'),
-        join(dir, 'bundle'), ctx.index, ctx.count), cwd, join(dir, 'nextest.jsonl'));
+        join(dir, 'bundle'), ctx.index, ctx.count, join(ctx.archiveRoot, suite.name, 'timings.json')), cwd, join(dir, 'nextest.jsonl'));
       checkCheckout(cwd, suite.name + ' shard');
     } catch (error) {
       process.stderr.write(suite.name + ': ' + error.message + '\n');
@@ -348,7 +368,7 @@ async function execute(plan) {
   if (plan.context.phase === 'shard') return executeShard(plan);
   if (plan.context.phase === 'merge') restoreAssets(plan.context);
   let failed = false;
-  for (const { suite, cwd, stateDir, impactDir, coverageDir, baseline } of plan.entries) {
+  for (const { suite, cwd, stateDir, impactDir, coverageDir, baseline, timing } of plan.entries) {
     summaryHeading(suite.name);
     process.stdout.write('Executing test scope: ' + suite.name + '\n');
     let full = false;
@@ -365,6 +385,10 @@ async function execute(plan) {
       checkCheckout(cwd, suite.name + ' collection');
       try { copyFileSync(join(stateDir, 'coverage.db'), baseline); }
       catch (error) { logWarning(suite.name + ': baseline save: ' + error.message); }
+      try {
+        const records = extractTimings(readFileSync(join(impactDir, 'nextest.jsonl'), 'utf8'));
+        if (records.length) writeFileSync(timing, JSON.stringify(records) + '\n');
+      } catch (error) { logWarning(suite.name + ': timing history: ' + error.message); }
     } catch (error) {
       process.stderr.write(suite.name + ': ' + error.message + '\n');
       try {

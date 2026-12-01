@@ -38,7 +38,7 @@ export function phaseContext(env, collector) {
     ...context, count: count(env.TEST_SHARD_COUNT), assets: parseAssets(env.TEST_ARCHIVE_ASSETS || '[]'),
   };
   const manifest = JSON.parse(readFileSync(join(archiveRoot, 'manifest.json'), 'utf8'));
-  if (manifest.version !== 1 || manifest.group !== group || manifest.collector !== collector.revision) {
+  if (manifest.version !== 2 || manifest.group !== group || manifest.collector !== collector.revision) {
     throw new Error('Archive artifact belongs to a different provider or group');
   }
   const total = count(manifest.count);
@@ -57,11 +57,11 @@ export function archiveArgs(suite, stateDir, archive) {
     '--', ...suite.cargo];
 }
 
-export function shardArgs(suite, stateDir, archive, output, index, total) {
+export function shardArgs(suite, stateDir, archive, output, index, total, timings) {
   return ['affected', 'collect', '--state-dir', stateDir, '--archive', archive,
-    '--shard-output', output, ...(suite.continuous ? ['--continuous'] : []),
+    '--shard-output', output, '--weighted-partition', index + '/' + total, '--test-timings', timings, ...(suite.continuous ? ['--continuous'] : []),
     '--', '--no-fail-fast', '--message-format', 'libtest-json-plus',
-    '--partition', 'count:' + index + '/' + total, ...suite.nextest];
+    ...suite.nextest];
 }
 
 export function mergeArgs(suite, stateDir, archive, impactDir, bundles) {
@@ -101,8 +101,10 @@ export async function publishArchive(plan, collector, installedCollector) {
     tar(['-cf', path, '-C', target, '--', ...ctx.assets]);
     assetsSha256 = await hashFile(path);
   }
+  const timings = Object.fromEntries(await Promise.all(plan.entries.map(async ({suite}) =>
+    [suite.name, await hashFile(join(ctx.archiveRoot, suite.name, 'timings.json'))])));
   writeFileSync(join(ctx.archiveRoot, 'manifest.json'), JSON.stringify({
-    version: 1, group: ctx.group, count: ctx.count, collector: collector.revision,
+    version: 2, timings, group: ctx.group, count: ctx.count, collector: collector.revision,
     collectorSha256: await hashFile(destination), assets: ctx.assets, assetsSha256,
     suites: plan.entries.map(entry => entry.suite),
   }));
@@ -113,6 +115,18 @@ export async function installArchivedCollector(ctx) {
   if (await hashFile(path) !== ctx.manifest.collectorSha256) throw new Error('Archived collector digest mismatch');
   if (ctx.assets.length && await hashFile(join(ctx.archiveRoot, 'assets.tar')) !== ctx.manifest.assetsSha256) {
     throw new Error('Archived runtime assets digest mismatch');
+  }
+  if (!Array.isArray(ctx.manifest.suites)) throw new Error('Invalid archive suite specification');
+  const names = ctx.manifest.suites.map(suite => suite.name);
+  if (names.some(name => !groupPattern.test(name ?? '')) ||
+      new Set(names).size !== names.length ||
+      JSON.stringify([...names].sort()) !== JSON.stringify(Object.keys(ctx.manifest.timings ?? {}).sort())) {
+    throw new Error('Invalid archive timing inventory');
+  }
+  for (const name of names) {
+    if (await hashFile(join(ctx.archiveRoot, name, 'timings.json')) !== ctx.manifest.timings[name]) {
+      throw new Error('Archived test timings digest mismatch: ' + name);
+    }
   }
   chmodSync(path, 0o755);
   return ctx.archiveRoot;

@@ -75,6 +75,17 @@ runs:
         restore-keys: |
           ${{ steps.suite.outputs.prefix }}
 
+    - name: Restore historical test durations
+      id: timing-restore
+      if: inputs.phase == 'archive'
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ steps.suite.outputs.timing-dir }}
+        key: ${{ steps.suite.outputs.timing-prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ${{ steps.suite.outputs.timing-prefix }}
+
     - name: Execute authoritative test scopes and generate reports
       id: full
       continue-on-error: true
@@ -111,6 +122,14 @@ runs:
       with:
         path: ${{ steps.suite.outputs.baseline-dir }}
         key: ${{ steps.suite.outputs.prefix }}${{ github.sha }}
+
+    - name: Save successful test durations
+      if: ${{ (inputs.phase == 'full' || inputs.phase == 'merge') && steps.full.outcome == 'success' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)) }}
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ steps.suite.outputs.timing-dir }}
+        key: ${{ steps.suite.outputs.timing-prefix }}${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Log private test-impact comparison
       if: ${{ !cancelled() && (inputs.phase == 'full' || inputs.phase == 'merge') && steps.suite.outcome == 'success' && github.event.repository.private }}

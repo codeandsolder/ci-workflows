@@ -132,6 +132,16 @@ compile-heavy preparation in the producer. Use runtime Nextest
 binary paths and runtime working directories rather than embedding absolute
 producer paths in tests.
 
+The producer restores a small timing history from successful full or merged
+runs. Cache identity is independent of collector/source revisions and
+optional bootstrap paths, but includes the logical suite, platform, flags
+and selection. A suite may specify a workspace-relative `timing-seed` JSON
+file (records: binary_id, test_name, seconds) to initialize an empty history.
+Every consumer verifies the exact transported history digest and assigns
+the current admitted tests longest-first to the least-loaded shard. Missing
+history never removes a test; new tests use a median estimate. The producer
+does not run test discovery again merely to compute the partition.
+
 Each worker writes a verified receipt for its partition (including empty
 partitions). The merger independently lists the archive's admitted tests,
 requires their exact disjoint union, and only then publishes a complete

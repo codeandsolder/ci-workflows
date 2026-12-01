@@ -15,7 +15,7 @@ function binaryId(suite) {
   throw new Error('Unknown Nextest binary kind ' + JSON.stringify(info.kind));
 }
 
-export function compareImpact(selection, nextestLines, fullRunSucceeded) {
+export function nextestOutcomes(nextestLines) {
   const suiteIds = new Map();
   const events = [];
   for (const line of nextestLines.split(/\r?\n/)) {
@@ -48,6 +48,11 @@ export function compareImpact(selection, nextestLines, fullRunSucceeded) {
         ? event.exec_time : null,
     });
   }
+  return outcomes;
+}
+
+export function compareImpact(selection, nextestLines, fullRunSucceeded) {
+  const outcomes = nextestOutcomes(nextestLines);
   const executed = [...outcomes.entries()].filter(([, outcome]) => !['ignored', 'filtered'].includes(outcome.event));
   const failures = executed.filter(([, outcome]) => outcome.event !== 'ok');
   const measured = executed.filter(([, outcome]) => outcome.seconds !== null);

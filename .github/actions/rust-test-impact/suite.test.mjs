@@ -118,3 +118,11 @@ test('instrumented build paths use stable logical scope identity, not collector 
   assert.notEqual(unit, suiteStateDirectory(root, '', 'integration'));
   assert.notEqual(unit, suiteStateDirectory(root, '', 'UNIT'));
 });
+
+test('timing seeds are optional workspace-relative paths', () => {
+  const [suite] = parseSuites('[{"name":"unit","timing-seed":".ci/timings.json"}]');
+  assert.equal(suite['timing-seed'],'.ci/timings.json');
+  for (const value of ['../other.json','/tmp/timings.json','']) {
+    assert.throws(()=>parseSuites(JSON.stringify([{name:'unit','timing-seed':value}])));
+  }
+});
