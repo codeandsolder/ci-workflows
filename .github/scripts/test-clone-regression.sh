@@ -95,6 +95,18 @@ reset_case() {
 
 check accepted-baseline 0
 
+# Legacy netlist text can contain non-UTF-8 bytes. Such a mixed patch is
+# never annotation-only, but it must still be scanned for real new clones.
+printf 'legacy title \377\n.end\n' > "$repo/legacy.cir"
+git -C "$repo" add legacy.cir
+git -C "$repo" commit -qm 'legacy encoded netlist'
+check legacy-encoded-netlist-passes 0
+sed 's/fn fold_bytes(/fn fold_bytes_copy(/' "$repo/src/engine.rs" > "$repo/src/copy.rs"
+git -C "$repo" add src/copy.rs
+git -C "$repo" commit -qm 'new duplicate with legacy netlist'
+check legacy-encoded-netlist-does-not-exempt-clone 1
+reset_case
+
 # Changing only an existing Rust must-use reason changes scanner fingerprints,
 # but must remain advisory because the implementation itself is unchanged.
 sed -i 's/#\[must_use\]/#[must_use = "The returned bytes must be observed."]/' \
