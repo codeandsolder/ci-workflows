@@ -127,6 +127,29 @@ export function workspaceDirectories(source, root) {
   }))];
 }
 
+// The local CI runner removes its isolated report directory at exit.
+// Preserve the actual failed scanner diagnostic in the gate log as well as
+// in the structured artifact used by hosted CI. Bound the text, not the
+// report itself, so a noisy subprocess cannot flood the merge-gate summary.
+function scannerFailureDetail(anointRun, present, anointBinary) {
+  if (!present) return 'selected workspace does not contain Cargo.toml';
+  if (!anointBinary) return 'verified cargo-anoint binary was not supplied';
+  if (!anointRun) return 'cargo-anoint was not executed';
+  const details = [];
+  if (anointRun.error) details.push(anointRun.error);
+  details.push('exit ' + (anointRun.status ?? 'unavailable'));
+  const diagnostic = anointRun.stderr.trim();
+  if (diagnostic) {
+    const limit = 4096;
+    details.push(diagnostic.length > limit
+      ? '[stderr truncated to final ' + limit + ' characters] ' + diagnostic.slice(-limit)
+      : diagnostic);
+  } else if (anointRun.status === 0) {
+    details.push('scanner returned an invalid workspace JSON report');
+  }
+  return details.join('; ');
+}
+
 function scanWorkspace(root, directory, reportDir, summaryPath) {
   const workdir = resolve(root, directory);
   mkdirSync(reportDir, { recursive: true });
@@ -182,7 +205,10 @@ function scanWorkspace(root, directory, reportDir, summaryPath) {
   if (summaryPath) appendFileSync(summaryPath, text);
   else process.stdout.write(text);
   const failure = anointGateFailure(anoint);
-  if (failure) throw new Error(failure);
+  if (failure) {
+    const detail = anoint.failed ? ': ' + scannerFailureDetail(anointRun, present, anointBinary) : '';
+    throw new Error(failure + detail);
+  }
 }
 
 // Individual tool subprocesses are bounded at 120 + 120 + 180 seconds.
