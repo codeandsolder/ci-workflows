@@ -113,6 +113,15 @@ native_prerequisites() {
     [[ -z "$packages" ]] || fail "provision declared host packages before local CI: $packages"
     bash "$shared/.github/actions/native-packages/prepare.sh" managed .sccache-runtime-packages ""
 }
+strict_policy() {
+    local strict_ref=$1 remote repository
+    RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI="$(input ban-python-outside-ci)" \
+        RUST_SKILLS2_PYTHON_CI_PATHS="$(input python-ci-paths)" bash "$gate/scripts/strict_python.sh"
+    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+    remote=$(git remote get-url origin)
+    repository=${remote%.git}; repository=${repository##*github.com/}; repository=${repository##*github.com:}
+    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" sccache "$root" "$strict_ref" "$repository"
+}
 strict_job() {
     local strict_ref=$1 policy_ref dep_ref inline_ref directory args panics requested
     skills_checkout "$strict_ref"
@@ -129,13 +138,7 @@ strict_job() {
     require_input checkout-submodules false
     require_input rust-targets ""
     native_prerequisites "$(input apt-packages)"
-    RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI="$(input ban-python-outside-ci)" \
-        RUST_SKILLS2_PYTHON_CI_PATHS="$(input python-ci-paths)" bash "$gate/scripts/strict_python.sh"
-    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
-    local remote repository
-    remote=$(git remote get-url origin)
-    repository=${remote%.git}; repository=${repository##*github.com/}; repository=${repository##*github.com:}
-    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" sccache "$root" "$strict_ref" "$repository"
+    strict_policy "$strict_ref"
     directory=$(input working-directory)
     args=$(input cargo-args)
     panics=$(input allow-test-panics)
@@ -178,24 +181,56 @@ source_job() {
         RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI=false bash "$gate/scripts/strict_python.sh"
     fi
 }
+# Shared strict-suite phases accept an explicit immutable policy checkout.
+# Keep both provider archives outside the caller's Git workspace.
+strict_scope_phase() {
+    local phase=$1
+    GITHUB_OUTPUT="$strict_output" node "$shared/.github/actions/rust-strict-suites/run.mjs" "$phase" "$gate"
+}
+strict_scope_prepare() {
+    local strict_ref
+    [[ $(node "$shared/.github/actions/rust-strict-suites/run.mjs" interface) == strict-scopes-v1 ]] || fail "pinned provider lacks explicit strict-policy checkout support"
+    strict_ref=$(jq -er '.checkouts[".rust-skills2-gate"] | select(.repository == "codeandsolder/rust-skills2") | .revision | strings' <<<"$contract")
+    skills_checkout "$strict_ref"
+    strict_output=$(mktemp "$scratch/strict-output.XXXXXXXX")
+    strict_scope_phase prepare
+    strict_policy "$strict_ref"
+}
+strict_scope_dependencies() {
+    local directories
+    strict_scope_phase dependency-directories
+    directories=$(sed -n 's/^directories=//p' "$strict_output")
+    [[ -n "$directories" ]]
+    if [[ "$directories" != '[]' ]]; then dependencies "$directories"; fi
+}
+strict_scope_compile() {
+    local plan
+    plan=$(sed -n 's/^plan-dir=//p' "$strict_output")
+    [[ -n "$plan" ]]
+    STRICT_PLAN_DIR="$plan" strict_scope_phase compile
+}
 rust_job() {
-    local flags command prepare
+    local flags command prepare strict_output directories
     resolve_contract "$shared/.github/workflows/rust-sccache.yml"
     only_inputs prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server
     require_input validation-tier routine
     require_input cache-execution native
     require_input checkout-submodules false
-    require_input strict-suites ""
     require_input test-suites ""
-    require_input dependency-directories ""
     require_input rust-components ""
     require_input rust-targets ""
     require_input uv-version ""
     require_input node-version ""
     require_input isolate-public-sccache-server false
     require_input runner ubuntu-24.04
+    local STRICT_SUITES STRICT_TOOLCHAIN
+    STRICT_SUITES=$(input strict-suites)
+    STRICT_TOOLCHAIN=$RUSTUP_TOOLCHAIN
+    export STRICT_SUITES STRICT_TOOLCHAIN
+    directories=$(input dependency-directories)
+    if [[ -n "$STRICT_SUITES" && -n "$directories" ]]; then fail "strict suites already derive dependency directories"; fi
+    if [[ -n "$STRICT_SUITES" ]]; then strict_scope_prepare; fi
     compiler "$(input rust-toolchain)"
-    native_prerequisites "$(input apt-packages)"
     flags=$(input rustflags)
     if [[ "$flags" == auto ]]; then
         [[ $(uname -m) == x86_64 ]] || fail "auto Rust flags require supported native architecture"
@@ -203,11 +238,23 @@ rust_job() {
     fi
     prepare=$(input prepare-command)
     command=$(input command)
-    [[ -n "$command" || -n "$prepare" ]] || fail "empty Rust validation operation"
+    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" ]] || fail "empty Rust validation operation"
+    export RUSTFLAGS="$flags"
+    if [[ -n "$STRICT_SUITES" ]]; then
+        strict_scope_dependencies
+        if [[ -z "$prepare" ]]; then strict_scope_phase preflight; fi
+    elif [[ -n "$directories" ]]; then
+        dependencies "$directories"
+    fi
+    native_prerequisites "$(input apt-packages)"
     # Actions uses separate shells for the preparation and validation steps.
     # Do not let a preparation cd, shell option or exit skip the actual tests.
-    if [[ -n "$prepare" ]]; then RUSTFLAGS="$flags" bash -euo pipefail -c "$prepare"; fi
-    if [[ -n "$command" ]]; then RUSTFLAGS="$flags" bash -euo pipefail -c "$command"; fi
+    if [[ -n "$prepare" ]]; then bash -euo pipefail -c "$prepare"; fi
+    if [[ -n "$STRICT_SUITES" ]]; then
+        if [[ -n "$prepare" ]]; then strict_scope_phase preflight; fi
+        strict_scope_compile
+    fi
+    if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
 }
 while IFS= read -r entry; do
     ref=$(jq -er .ref <<<"$entry")

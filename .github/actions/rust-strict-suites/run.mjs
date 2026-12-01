@@ -47,23 +47,23 @@ export function dependencyDirectories(scopes) {
   return [...new Set(scopes.filter(scope => scope.dependencyQuality).map(scope => scope.directory))];
 }
 
-function scopeEnvironment(scope, root) {
+function scopeEnvironment(scope, root, gate) {
   return {
     ...process.env, GITHUB_WORKSPACE: root,
-    RUST_SKILLS2_ACTION_DIR: join(root, '.rust-skills2-gate', '.github', 'actions', 'rust-strict'),
+    RUST_SKILLS2_ACTION_DIR: join(gate, '.github', 'actions', 'rust-strict'),
     RUST_SKILLS2_WORKING_DIRECTORY: scope.directory,
     RUST_SKILLS2_CARGO_ARGS: scope.cargo.join(' '),
     RUST_SKILLS2_ALLOW_TEST_PANICS: String(scope.panics),
   };
 }
 
-function runPhase(scope, root, toolchain, phase, plan, spawn) {
-  const script = join(root, '.rust-skills2-gate', 'scripts', 'strict_clippy.sh');
+function runPhase(scope, root, gate, toolchain, phase, plan, spawn) {
+  const script = join(gate, 'scripts', 'strict_clippy.sh');
   const args = [script, '--toolchain', toolchain, '--phase', phase];
   if (plan) args.push('--plan', plan);
   console.log('Strict Rust ' + phase + ': ' + scope.name);
   return spawn('bash', args, {
-    cwd: root, stdio: 'inherit', env: scopeEnvironment(scope, root),
+    cwd: root, stdio: 'inherit', env: scopeEnvironment(scope, root, gate),
   });
 }
 
@@ -93,28 +93,28 @@ export function resolveScopeWorkspaces(scopes, root, toolchain, spawn = spawnSyn
   });
 }
 
-export function preflightScopes(scopes, root, toolchain, planDir, spawn = spawnSync) {
+export function preflightScopes(scopes, root, gate, toolchain, planDir, spawn = spawnSync) {
   const workspaces = resolveScopeWorkspaces(scopes, root, toolchain, spawn);
   const formatted = new Set();
   for (const {scope, directory} of workspaces) {
     if (formatted.has(directory)) continue;
-    const problem = failure(runPhase({...scope, directory}, root, toolchain, 'format', null, spawn));
+    const problem = failure(runPhase({...scope, directory}, root, gate, toolchain, 'format', null, spawn));
     if (problem !== null) throw new Error('Rust formatting failed: ' + directory + ': ' + problem);
     formatted.add(directory);
   }
   for (const scope of scopes) {
-    const problem = failure(runPhase(scope, root, toolchain, 'preflight', join(planDir, scope.name), spawn));
+    const problem = failure(runPhase(scope, root, gate, toolchain, 'preflight', join(planDir, scope.name), spawn));
     if (problem !== null) throw new Error('Rust preflight failed: ' + scope.name + ': ' + problem);
   }
   return dependencyDirectories(workspaces.map(({scope, directory}) => ({...scope, directory})));
 }
 
-export function runStrictScopes(scopes, root, toolchain, planDir, spawn = spawnSync) {
+export function runStrictScopes(scopes, root, gate, toolchain, planDir, spawn = spawnSync) {
   const failures = [];
   // One shared Cargo target: concurrent independent Cargo invocations would
   // contend on the target lock and can destroy fingerprint reuse.
   for (const scope of scopes) {
-    const result = runPhase(scope, root, toolchain, 'compile', join(planDir, scope.name), spawn);
+    const result = runPhase(scope, root, gate, toolchain, 'compile', join(planDir, scope.name), spawn);
     const problem = failure(result);
     if (problem !== null) {
       failures.push(scope.name + ': ' + problem);
@@ -127,7 +127,13 @@ export function runStrictScopes(scopes, root, toolchain, planDir, spawn = spawnS
 }
 
 function main() {
+  if (process.argv.length === 3 && process.argv[2] === "interface") {
+    console.log("strict-scopes-v1");
+    return;
+  }
+  if (process.argv.length !== 4) throw new Error("usage: run.mjs PHASE STRICT_POLICY_CHECKOUT");
   const root = realpathSync(process.env.GITHUB_WORKSPACE);
+  const gate = realpathSync(process.argv[3]);
   const scopes = parseStrictSuites(process.env.STRICT_SUITES, root);
   switch (process.argv[2]) {
     case 'prepare':
@@ -141,7 +147,7 @@ function main() {
     case 'preflight': {
       const planDir = mkdtempSync(join(realpathSync(process.env.RUNNER_TEMP), 'strict-plan-'));
       try {
-        preflightScopes(scopes, root, process.env.STRICT_TOOLCHAIN, planDir);
+        preflightScopes(scopes, root, gate, process.env.STRICT_TOOLCHAIN, planDir);
         appendFileSync(process.env.GITHUB_OUTPUT, 'plan-dir=' + planDir + '\n');
       } catch (error) {
         rmSync(planDir, {recursive:true, force:true});
@@ -156,7 +162,7 @@ function main() {
         throw new Error('Invalid runner-local strict plan directory');
       }
       try {
-        runStrictScopes(scopes, root, process.env.STRICT_TOOLCHAIN, planDir);
+        runStrictScopes(scopes, root, gate, process.env.STRICT_TOOLCHAIN, planDir);
       } finally {
         rmSync(planDir, {recursive:true, force:true});
       }

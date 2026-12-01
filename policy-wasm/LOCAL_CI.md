@@ -65,7 +65,7 @@ against their actual pinned provider definitions, not hardcoded defaults.
 The first host adapter supports standalone source/clone/concurrency gates,
 canonical quarantine, standalone strict Rust (including separate fuzz
 scopes), independent metadata scans and native Rust caller commands.
-Integrated strict/test suites, extra toolchain targets, Java/WGSL execution,
+Integrated test suites, extra toolchain targets, Java/WGSL execution,
 release jobs, and non-native runners are not yet locally implemented. A
 required unsupported operation is an error. Future changes should extend
 the shared provider's validation entrypoints rather than add a second
@@ -91,3 +91,15 @@ preparation and validation run in distinct shells, mirroring hosted steps.
 The provider smoke exercises real Cargo tests and documentation through the
 configured mandatory sccache wrapper, including a preparation step that
 exits successfully before the validation shell starts.
+
+## Integrated strict scopes
+
+The local runner uses the pinned provider strict-suite phases with an explicit
+policy checkout outside the caller. The contract resolves the immutable checkout
+revision, not a local skills branch. Python, concurrency and cache policies run
+once; dependency workspaces are deduplicated by the shared strict-scope resolver,
+then each exact selector gets preflight and compile. Caller preparation precedes
+late preflight just as in hosted CI. Native explicit dependency-directory jobs
+also use the same mandatory scanner. The local adapter executes dependency scans
+serially; hosted CI may overlap them. Older provider revisions lacking the
+explicit checkout interface are rejected for integrated strict scopes.
