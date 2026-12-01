@@ -55,6 +55,7 @@
     "languages/run*.mjs",
     "languages/wgsl/Cargo.*",
     "scripts/nightly-toolchain*.mjs",
+    "scripts/promote-strict-policy.mjs",
     "rust-toolchain.toml",
     "policy-wasm/**"
   ],
