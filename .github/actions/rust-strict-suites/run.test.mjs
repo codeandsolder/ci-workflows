@@ -149,7 +149,8 @@ test('cheap language checks precede expensive WGSL and Java provisioning', () =>
     assert(position >= 0 && position < wgsl && position < java);
   }
   const validation = workflow.slice(wgsl, java);
-  assert.match(validation, /languages\/wgsl\/compiler\.mjs/);
+  assert.match(validation, /actions\/resolve-rust-toolchain/);
+  assert.match(validation, /fallback-repository-path: \.shared-language-quality/);
   assert.match(validation, /toolchain: .*steps\.wgsl-compiler\.outputs\.channel/);
   assert.match(validation, /cargo "\+\$\{\{ steps\.wgsl-compiler\.outputs\.channel \}\}" run --locked/);
   assert(!validation.includes('stable'), 'WGSL must use the resolved quarantined compiler');

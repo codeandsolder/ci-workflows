@@ -40,18 +40,24 @@ export function loadCaller(path, module) {
   return existsSync(manifest) ? readPin(readFileSync(manifest, 'utf8'), module) : null;
 }
 
+// A source-only tool may explicitly select a provider pin when the caller
+// has no Rust manifest. Invalid caller manifests are never ignored.
+export function loadCompilerPin(callerDir, fallbackDir, module) {
+  return loadCaller(callerDir, module) ?? (fallbackDir ? loadCaller(fallbackDir, module) : null);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const [mode, ...args] = process.argv.slice(2);
     if (mode === 'age' && args.length === 1) {
       console.log(new Date(await requireAge(args[0])).toISOString());
-    } else if (mode === 'resolve' && args.length === 3) {
-      const [tier, requested, callerDir] = args;
-      const channel = chooseToolchain({tier, requested, caller:loadCaller(callerDir)});
+    } else if (mode === 'resolve' && (args.length === 3 || args.length === 4)) {
+      const [tier, requested, callerDir, fallbackDir] = args;
+      const channel = chooseToolchain({tier, requested, caller:loadCompilerPin(callerDir, fallbackDir)});
       if (channel.startsWith('nightly')) await requireAge(channel);
       console.log(channel);
     } else {
-      throw Error('usage: select.mjs age CHANNEL | resolve TIER REQUESTED CALLER_DIR');
+      throw Error('usage: select.mjs age CHANNEL | resolve TIER REQUESTED CALLER_DIR [FALLBACK_DIR]');
     }
   } catch (error) {
     console.error(error.message);

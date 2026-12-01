@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { wgslCompiler } from './compiler.mjs';
+import { loadCompilerPin, chooseToolchain } from '../../.github/actions/resolve-rust-toolchain/select.mjs';
+
+const wgslCompiler = (caller, provider) => chooseToolchain({tier: 'routine', requested: '', caller: loadCompilerPin(caller, provider)});
 
 test('WGSL uses a caller pin, otherwise the provider pin; invalid pins do not fall back', () => {
   const root = mkdtempSync(join(tmpdir(), 'wgsl-compiler-'));

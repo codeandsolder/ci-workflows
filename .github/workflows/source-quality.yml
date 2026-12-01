@@ -86,11 +86,9 @@ jobs:
       - name: Resolve quarantined compiler for WGSL
         id: wgsl-compiler
         if: ${{ success() && steps.detect.outcome == 'success' && inputs.wgsl && steps.detect.outputs.has-wgsl == 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          channel=$(node .shared-language-quality/languages/wgsl/compiler.mjs "$GITHUB_WORKSPACE")
-          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
+        uses: ./.shared-language-quality/.github/actions/resolve-rust-toolchain
+        with:
+          fallback-repository-path: .shared-language-quality
       - name: Install resolved Rust for WGSL
         id: wgsl-rust
         if: ${{ success() && steps.wgsl-compiler.outcome == 'success' }}

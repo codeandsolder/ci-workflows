@@ -181,8 +181,8 @@ source_job() {
     fi
     if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then
         : "${RUSTC_WRAPPER:?managed sccache required}"
-        [[ -f "$shared/languages/wgsl/compiler.mjs" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
-        channel=$(node "$shared/languages/wgsl/compiler.mjs" "$root")
+        [[ -f "$shared/.github/actions/resolve-rust-toolchain/select.mjs" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
+        channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$root" "$shared")
         rustc "+$channel" --version
         cargo "+$channel" run --locked --manifest-path "$shared/languages/wgsl/Cargo.toml" --target-dir "$scratch/wgsl-$ref" -- "$root" "$manifest"
     fi
