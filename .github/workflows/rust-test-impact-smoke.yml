@@ -2,42 +2,28 @@ name: Unified Rust test suite smoke
 
 on:
   pull_request:
-    paths:
-      - ".github/workflows/rust-sccache.yml"
-      - ".github/workflows/rust-test-impact-smoke.yml"
-      - ".github/actions/rust-test-impact/**"
-      - ".github/actions/setup-sccache/**"
-      - ".github/actions/finalize-sccache/**"
-      - ".github/actions/resolve-rust-toolchain/**"
-      - "rust-toolchain.toml"
-      - "smoke-cache/**"
-      - "policy-wasm/Cargo.*"
-      - "policy-wasm/src/**"
+  merge_group:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/rust-sccache.yml"
-      - ".github/workflows/rust-test-impact-smoke.yml"
-      - ".github/actions/rust-test-impact/**"
-      - ".github/actions/setup-sccache/**"
-      - ".github/actions/finalize-sccache/**"
-      - ".github/actions/resolve-rust-toolchain/**"
-      - "rust-toolchain.toml"
-      - "smoke-cache/**"
-      - "policy-wasm/Cargo.*"
-      - "policy-wasm/src/**"
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
   actions: read
 
 jobs:
+  selection:
+    uses: ./.github/workflows/provider-scope.yml
+    with:
+      scope: rust-test-impact-smoke
+
   shared-provider-end-to-end:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     # Each workspace executes exactly once. Exercise normal and continuous
     # profiling, nested workspaces, explicit Nextest filters, and doctests.
     uses: ./.github/workflows/rust-sccache.yml
@@ -53,9 +39,9 @@ jobs:
       sccache-cache-scope: rust-test-impact-unified
 
   verify-reports:
-    if: ${{ always() && !cancelled() }}
+    if: ${{ (always() && !cancelled()) && needs.selection.outputs.selected == 'true' }}
     name: Validate unified test, shadow and LLVM reports
-    needs: shared-provider-end-to-end
+    needs: [selection, shared-provider-end-to-end]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -98,3 +84,13 @@ jobs:
             console.log(scope + ': ' + comparison.total + ' tests; ' + lines.covered + '/' + lines.count + ' lines covered');
           }
           JS2
+
+  terminal:
+    name: Provider unified tests merge gate
+    needs: [selection, shared-provider-end-to-end, verify-reports]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["selection","success"],["shared-provider-end-to-end","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"],["verify-reports","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"]]

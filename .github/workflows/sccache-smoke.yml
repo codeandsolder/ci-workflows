@@ -2,30 +2,9 @@ name: Persistent Actions sccache smoke
 
 on:
   pull_request:
-    paths:
-      - .github/workflows/rust-sccache.yml
-      - .github/workflows/sccache-smoke.yml
-      - .github/scripts/check-runner-routing.cjs
-      - .github/scripts/test-public-cache-key.cjs
-      - .github/scripts/test-cross-cache-stats.cjs
-      - .github/actions/setup-sccache/**
-      - .github/actions/finalize-sccache/**
-      - .github/actions/resolve-rust-toolchain/**
-      - rust-toolchain.toml
-      - smoke-cache/**
+  merge_group:
   push:
     branches: [main]
-    paths:
-      - .github/workflows/rust-sccache.yml
-      - .github/workflows/sccache-smoke.yml
-      - .github/scripts/check-runner-routing.cjs
-      - .github/scripts/test-public-cache-key.cjs
-      - .github/scripts/test-cross-cache-stats.cjs
-      - .github/actions/setup-sccache/**
-      - .github/actions/finalize-sccache/**
-      - .github/actions/resolve-rust-toolchain/**
-      - rust-toolchain.toml
-      - smoke-cache/**
   workflow_dispatch:
 
 concurrency:
@@ -36,7 +15,14 @@ permissions:
   contents: read
 
 jobs:
+  selection:
+    uses: ./.github/workflows/provider-scope.yml
+    with:
+      scope: sccache-smoke
+
   isolated-daemon:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     # Regression for Rust integration suites that start/stop their own sccache.
     uses: ./.github/workflows/rust-sccache.yml
     with:
@@ -59,6 +45,8 @@ jobs:
         test -S "$SCCACHE_SERVER_UDS"
 
   release-tier-skipped:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     # This test itself is scheduled on PR/main, not on a release tag.
     uses: ./.github/workflows/rust-sccache.yml
     with:
@@ -67,8 +55,8 @@ jobs:
       command: cargo +1.99.1 check --manifest-path smoke-cache/Cargo.toml
 
   assert-release-tier-skipped:
-    needs: release-tier-skipped
-    if: always()
+    needs: [selection, release-tier-skipped]
+    if: ${{ (always()) && needs.selection.outputs.selected == 'true' }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +73,8 @@ jobs:
         run: test "$RESULT" = skipped
 
   prime:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     strategy:
       fail-fast: false
       matrix:
@@ -98,8 +88,8 @@ jobs:
       runner: ${{ matrix.runner }}
 
   restore:
-    if: github.event_name != 'pull_request'
-    needs: prime
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') && needs.selection.outputs.selected == 'true' }}
+    needs: [selection, prime]
     strategy:
       fail-fast: false
       matrix:
@@ -119,6 +109,8 @@ jobs:
 
 
   cross-container:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     uses: ./.github/workflows/rust-sccache.yml
     with:
       rustflags: "-D warnings"
@@ -138,3 +130,13 @@ jobs:
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-a" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-b" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
         jq -es 'map(.stats.cache_hits.counts.Rust // 0) | add > 0' "$CODEANDSOLDER_CROSS_CACHE_CONTROL"/stats.*.json
+
+  terminal:
+    name: Provider cache smoke merge gate
+    needs: [selection, isolated-daemon, release-tier-skipped, assert-release-tier-skipped, prime, restore, cross-container]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["selection","success"],["isolated-daemon","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"],["release-tier-skipped","skipped"],["assert-release-tier-skipped","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"],["prime","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"],["restore","${{ ((needs.selection.outputs.selected == 'false') || !(github.event_name != 'pull_request' && github.event_name != 'merge_group')) && 'skipped' || 'success' }}"],["cross-container","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"]]

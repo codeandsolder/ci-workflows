@@ -2,54 +2,31 @@ name: Portable shared CI policy
 
 on:
   pull_request:
-    paths:
-      - "policy-wasm/**"
-      - "scripts/fleet-scope.mjs"
-      - "scripts/test-policy-wasm.sh"
-      - ".github/actions/cargo-release-quarantine/**"
-      - ".github/workflows/cargo-release-quarantine.yml"
-      - ".github/actions/resolve-rust-toolchain/**"
-      - "scripts/rust-release-review*.mjs"
-      - "scripts/runner-availability*.mjs"
-      - "scripts/renovate-quarantine-recheck*.mjs"
-      - ".github/workflows/rust-release-review*.yml"
-      - ".github/actions/cargo-affected/**"
-      - ".github/actions/pr-checklist-labels/**"
-      - ".github/actions/rust-ci-sccache-policy/**"
-      - ".github/workflows/portable-policy.yml"
-      - rust-toolchain.toml
+  merge_group:
   push:
     branches: [main]
-    paths:
-      - "policy-wasm/**"
-      - "scripts/fleet-scope.mjs"
-      - "scripts/test-policy-wasm.sh"
-      - ".github/actions/cargo-release-quarantine/**"
-      - ".github/workflows/cargo-release-quarantine.yml"
-      - ".github/actions/resolve-rust-toolchain/**"
-      - "scripts/rust-release-review*.mjs"
-      - "scripts/runner-availability*.mjs"
-      - "scripts/renovate-quarantine-recheck*.mjs"
-      - ".github/workflows/rust-release-review*.yml"
-      - ".github/actions/cargo-affected/**"
-      - ".github/actions/pr-checklist-labels/**"
-      - ".github/actions/rust-ci-sccache-policy/**"
-      - ".github/workflows/portable-policy.yml"
-      - rust-toolchain.toml
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  selection:
+    uses: ./.github/workflows/provider-scope.yml
+    with:
+      scope: portable-policy
+
   cargo-release-age:
-    if: github.event_name == 'pull_request'
+    needs: selection
+    if: ${{ (github.event_name == 'pull_request') && needs.selection.outputs.selected == 'true' }}
     uses: ./.github/workflows/cargo-release-quarantine.yml
   validate:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     name: Validate portable shared CI module
     runs-on: ubuntu-26.04
     timeout-minutes: 25
@@ -232,6 +209,8 @@ jobs:
         uses: ./.github/actions/finalize-sccache
 
   portable-runtime:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     name: Portable CI policy (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -248,3 +227,13 @@ jobs:
         run: |
           node --test policy-wasm/workspace.test.mjs
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
+
+  terminal:
+    name: Provider portable policy merge gate
+    needs: [selection, cargo-release-age, validate, portable-runtime]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["selection","success"],["cargo-release-age","${{ ((needs.selection.outputs.selected == 'false') || !(github.event_name == 'pull_request')) && 'skipped' || 'success' }}"],["validate","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"],["portable-runtime","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"]]
