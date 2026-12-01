@@ -464,6 +464,10 @@ jobs:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
           # Let setup derive its key from the resolved effective RUSTFLAGS.
           rustflags: ""
+          # A consumer has no subject build. Retain the mandatory client,
+          # daemon and backend verification, but do not transfer a compiler
+          # object archive for prebuilt execution/report generation.
+          transfer-cache: ${{ inputs.test-phase == 'full' || inputs.test-phase == 'archive' }}
           cache-size-mib: ${{ inputs.sccache-cache-size-mib }}
           execution: ${{ inputs.cache-execution }}
           cache-scope: ${{ inputs.sccache-cache-scope || format('{0}:{1}:{2}{3}{4}', inputs.command, inputs.rust-targets, inputs.test-suites, inputs.strict-suites != '' && format(':{0}', inputs.strict-suites) || '', inputs.prepare-command != '' && format(':prepare:{0}', inputs.prepare-command) || '') }}

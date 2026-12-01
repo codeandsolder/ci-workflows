@@ -31,3 +31,14 @@ test('one full collect per scope supplies comparison, baseline and coverage; fai
   assert.match(implementation, /if \(failed\) throw new Error\('One or more authoritative test scopes failed'\)/);
   assert.doesNotMatch(action, /cargo nextest run|cargo affected status|cargo llvm-cov --/);
 });
+
+test('prebuilt consumers retain cache lifecycle but omit unused public cache transport', () => {
+  const setup = readFileSync(new URL('../setup-sccache/action.yml', import.meta.url), 'utf8');
+  const finalize = readFileSync(new URL('../finalize-sccache/action.yml', import.meta.url), 'utf8');
+  assert.match(step(workflow, 'Setup mandatory sccache', 6), /transfer-cache: .*inputs\.test-phase == 'full' \|\| inputs\.test-phase == 'archive'/);
+  assert.match(step(setup, 'Restore public compiler cache', 4), /inputs\.transfer-cache == 'true'/);
+  assert.match(step(setup, 'Configure public runner-local sccache', 4), /--start-server/);
+  assert.match(step(finalize, 'Save trusted public compiler cache', 4), /CODEANDSOLDER_SCCACHE_TRANSFER_CACHE == 'true'/);
+  assert.match(step(finalize, 'Verify public sccache and stop daemon', 4), /--show-stats/);
+  assert.doesNotMatch(step(setup, 'Configure private managed Garage sccache', 4), /transfer-cache/);
+});

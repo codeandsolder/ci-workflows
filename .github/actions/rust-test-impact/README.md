@@ -122,7 +122,10 @@ explicit doctest scope once, and publishes immutable suite arguments, the
 Nextest archives, and declared target-relative runtime assets. The asset array
 may be omitted; if present, producer preparation must create those paths in
 the runner's Cargo target directory. Consumers independently provision OS
-runtime prerequisites, not the compiled test subjects. Use runtime Nextest
+runtime prerequisites, not the compiled test subjects. All phases retain
+mandatory sccache setup and backend checks; public shard and merge jobs omit
+only the unused compiler-cache archive transfer. Keep compilation and other
+compile-heavy preparation in the producer. Use runtime Nextest
 binary paths and runtime working directories rather than embedding absolute
 producer paths in tests.
 
