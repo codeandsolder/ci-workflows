@@ -68,12 +68,31 @@ git -C "$root" cat-file -e "$base^{commit}" ||
 # any executable code. The shared WASI policy proves this from the exact Git
 # patch; a mixed or malformed diff continues through ordinary blocking.
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-annotation_proof="$(
-  git -C "$root" diff --no-ext-diff --no-textconv --no-renames --no-color --unified=0 "$base" HEAD |
-    node "$script_dir/../../policy-wasm/run.mjs" "$script_dir/../../policy-wasm/module.json" clones-annotation-diff "$root"
-)" || fail "cannot prove whether the PR changes only must-use reasons"
-annotation_only="$(jq -r '.annotation_only | if type == "boolean" then tostring else error("invalid annotation proof") end' <<< "$annotation_proof")" ||
-  fail "invalid annotation-only proof response"
+# Non-Rust paths cannot qualify for a Rust-attribute-only exception.
+# Git can classify legacy-encoded netlists as text; do not send their
+# non-UTF-8 diff bytes to the Rust annotation proof. A failed proof never
+# grants an exemption: the ordinary clone scanner still runs.
+annotation_only=false
+path_list=$(mktemp "$report_dir/clone-paths.XXXXXXXX")
+trap 'rm -f -- "$path_list"' EXIT
+git -C "$root" diff --no-renames --name-only -z "$base" HEAD > "$path_list" || fail "cannot inspect changed paths"
+rust_only=true
+while IFS= read -r -d '' changed; do
+  if [[ "$changed" != *.rs ]]; then rust_only=false; break; fi
+done < "$path_list"
+rm -f -- "$path_list"
+trap - EXIT
+if [[ "$rust_only" == true ]]; then
+  if annotation_proof="$(
+    git -C "$root" diff --no-ext-diff --no-textconv --no-renames --no-color --unified=0 "$base" HEAD |
+      node "$script_dir/../../policy-wasm/run.mjs" "$script_dir/../../policy-wasm/module.json" clones-annotation-diff "$root"
+  )"; then
+    annotation_only="$(jq -r '.annotation_only | if type == "boolean" then tostring else error("invalid annotation proof") end' <<< "$annotation_proof")" ||
+      fail "invalid annotation-only proof response"
+  else
+    echo "clone-regression: annotation proof unavailable; applying ordinary blocking policy" >&2
+  fi
+fi
 
 # Pin both release version and the SHA256 of its official archive.
 version="0.9.0"

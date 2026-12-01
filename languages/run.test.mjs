@@ -69,3 +69,10 @@ test('No tracked source means no tool process', t => {
   assert.equal(run(spec, 'shellcheck').status, 0);
   assert.equal(run(spec, 'javascript').status, 0);
 });
+
+test('ShellCheck sees the complete tracked source graph across previous batch boundaries', t => {
+  const shell = Array.from({ length: 81 }, (_, i) => `scripts/${i}.sh`);
+  const spec = fixture(t, { shell });
+  assert.equal(run(spec, 'shellcheck').status, 0);
+  assert.deepEqual(invocations(spec), [['--severity=warning', '--', ...shell]]);
+});
