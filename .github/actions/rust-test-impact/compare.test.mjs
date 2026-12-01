@@ -117,3 +117,12 @@ test('missing durations do not imply zero elapsed time', () => {
   assert.equal(result.executionSeconds, null);
   assert.equal(result.skippedExecutionSeconds, null);
 });
+
+test('a different shard cannot overwrite an executed test with a filtered event', () => {
+  const lines = events.replaceAll('"event":"failed"', '"event":"ok"') + '\n' +
+    JSON.stringify({type:'test',event:'filtered',name:'example::example$tests::selected'});
+  const result = compareImpact(selection, lines, true);
+  assert.equal(result.total, 3);
+  assert.equal(result.failed, 0);
+  assert.equal(result.selectedExecuted, 1);
+});

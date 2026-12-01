@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseSuites, collectArgs, reportArgs, checkoutChanges } from './suite.mjs';
+import { parseSuites, collectArgs, coverageArgs, checkoutChanges, suiteStateDirectory } from './suite.mjs';
 
 test('one canonical argument list drives the full instrumented execution', () => {
   const [suite] = parseSuites(JSON.stringify([{
@@ -57,12 +57,21 @@ test('multiple named scopes preserve independent build and test arguments', () =
   assert.ok(collectArgs(suites[1], '/tmp/impact/b', '/tmp/state/b').includes('--features=dist-server'));
 });
 
-test('coverage report layout is derived from actual Nextest metadata', () => {
-  assert.deepEqual(reportArgs({'base-output-directories':['debug']}), ['llvm-cov', 'report', '--workspace', '--locked']);
-  assert.deepEqual(reportArgs({'base-output-directories':['release']}), ['llvm-cov', 'report', '--workspace', '--locked', '--release']);
-  assert.deepEqual(reportArgs({'base-output-directories':['aarch64-unknown-linux-gnu/custom']}), ['llvm-cov', 'report', '--workspace', '--locked', '--profile', 'custom', '--target', 'aarch64-unknown-linux-gnu']);
-  assert.throws(() => reportArgs({'base-output-directories':['debug','release']}));
-  assert.throws(() => reportArgs({'base-output-directories':['../debug']}));
+test('coverage report uses exact objects and relocated source identities', () => {
+  const info = {
+    'coverage-objects': ['/objects/first', '/objects/second'],
+    'coverage-git-root': '/producer',
+    'coverage-workspace-root': '/producer/nested',
+    'canonical-coverage-workspace-root': '/build',
+  };
+  const args = coverageArgs(info, '/consumer/nested', '/consumer', '/profile');
+  assert.equal(args[0], '--instr-profile=/profile');
+  assert.ok(args.includes('--path-equivalence=/producer/nested,/consumer/nested'));
+  assert.ok(args.includes('--path-equivalence=/producer,/consumer'));
+  assert.ok(args.includes('--path-equivalence=/build,/consumer/nested'));
+  assert.deepEqual(args.slice(-2), ['/objects/first', '--object=/objects/second']);
+  assert.throws(() => coverageArgs({...info, 'coverage-objects':['relative']}, '/consumer/nested', '/consumer', '/profile'));
+  assert.throws(() => coverageArgs({...info, 'canonical-coverage-workspace-root':'/'}, '/consumer/nested', '/consumer', '/profile'));
 });
 
 test('continuous profiling is explicit, independent of aggregate reporting and argument scope', () => {
@@ -98,4 +107,22 @@ test('checkout integrity diagnostics find tracked and untracked changes from nes
     assert.match(changes, /\?\? default\.profraw/);
     assert.doesNotMatch(changes, /ignored/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('instrumented build paths use stable logical scope identity, not collector or baseline versions', () => {
+  const root = '/runner/target';
+  const unit = suiteStateDirectory(root, '', 'unit');
+  assert.match(unit, /test-impact-state[/\\][a-f0-9]{24}$/);
+  assert.equal(unit, suiteStateDirectory(root, '', 'unit'));
+  assert.notEqual(unit, suiteStateDirectory(root, 'nested', 'unit'));
+  assert.notEqual(unit, suiteStateDirectory(root, '', 'integration'));
+  assert.notEqual(unit, suiteStateDirectory(root, '', 'UNIT'));
+});
+
+test('timing seeds are optional workspace-relative paths', () => {
+  const [suite] = parseSuites('[{"name":"unit","timing-seed":".ci/timings.json"}]');
+  assert.equal(suite['timing-seed'],'.ci/timings.json');
+  for (const value of ['../other.json','/tmp/timings.json','']) {
+    assert.throws(()=>parseSuites(JSON.stringify([{name:'unit','timing-seed':value}])));
+  }
 });

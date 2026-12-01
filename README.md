@@ -176,8 +176,9 @@ or baseline collection.
 
 The compiler cache remains mandatory. See the
 [unified suite contract](.github/actions/rust-test-impact/README.md) for scope
-selection, doctests and continuous profiling. The provider's unified smoke
-verifies real reports from both nested workspaces.
+selection, doctests, continuous profiling and compile-once sharded execution.
+The provider smoke verifies real merged reports from independent execution
+runners and nested workspaces.
 
 ## Enforced PR workflow supersession policy
 
@@ -389,8 +390,8 @@ Each scope executes Nextest once and derives the authoritative full regression
 result, per-test baseline, shadow prediction and optional HTML/LCOV/JSON coverage
 from that same instrumented execution. Keep only non-overlapping setup, build,
 lint and validation in `command`. Separate doctest scopes remain authoritative.
-An empty test-suites input executes only the caller command; no hidden extra
-test pass is performed. Shadow prediction is advisory until verified.
+With the default full phase, an empty test-suites input executes only the caller
+command. Sharded consumers read the verified producer specification instead. Shadow prediction is advisory until verified.
 See [Unified Rust test suites](.github/actions/rust-test-impact/README.md) for
 the schema, feature/target separation and subprocess profiling requirements.
 

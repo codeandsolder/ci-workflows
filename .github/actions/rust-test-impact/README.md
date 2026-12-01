@@ -44,6 +44,9 @@ build, and report subdirectory. The shared cache transports only databases;
 scope hashes include the immutable collector and Nextest pins, compiler,
 workspace, platform, Rust flags, and exact Cargo/Nextest arguments.
 Changing one scope's arguments does not invalidate the other scopes' data.
+Runner-local build paths depend only on the logical workspace and scope name,
+not the coverage database schema or collector pin, to preserve compiler-cache
+identities.
 Successful PR collections are reusable on the PR ref; default-branch
 collections seed future PRs. Incompatible or missing data is reported as
 not evaluable. No tests are skipped in shadow mode.
@@ -75,3 +78,81 @@ The deployed collector is pinned to the reviewed immutable contribution
 revision in the maintained fork. Switch to an observed, reviewed upstream
 revision containing the unified collector before retiring the fork. Never
 deploy a floating branch or bypass managed sccache.
+
+## Compile once, distribute execution
+
+For long native Linux X64 test scopes, use the same provider revision for a
+producer, a matrix of execution consumers, and one required merge job. Only
+the producer supplies test-suites. All phases must agree on the exact Rust
+toolchain, flags and compatible runtime environment.
+
+```yaml
+jobs:
+  archive:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@<reviewed-provider-sha>
+    with:
+      test-phase: archive
+      test-artifact-group: integration
+      test-shard-count: 3
+      test-suites: '[{"name":"integration","continuous":true}]'
+      test-archive-assets: '["prepared-fixtures"]'
+      prepare-command: scripts/prepare-fixtures.sh
+  shards:
+    needs: archive
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@<reviewed-provider-sha>
+    with:
+      test-phase: shard
+      test-artifact-group: integration
+      test-shard-index: ${{ matrix.shard }}
+  rust:
+    needs: [archive, shards]
+    if: ${{ always() && !cancelled() }}
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@<reviewed-provider-sha>
+    with:
+      test-phase: merge
+      test-artifact-group: integration
+      test-dependencies-succeeded: ${{ needs.archive.result == 'success' && needs.shards.result == 'success' }}
+```
+
+The merge job is the required test check. Do not configure it to skip when a
+dependency fails. Use a unique artifact group per independent matrix. The
+producer compiles the instrumented subjects and collector once, executes any
+explicit doctest scope once, and publishes immutable suite arguments, the
+Nextest archives, and declared target-relative runtime assets. The asset array
+may be omitted; if present, producer preparation must create those paths in
+the runner's Cargo target directory. Consumers independently provision OS
+runtime prerequisites, not the compiled test subjects. All phases retain
+mandatory sccache setup and backend checks; public shard and merge jobs omit
+only the unused compiler-cache archive transfer. Keep compilation and other
+compile-heavy preparation in the producer. Use runtime Nextest
+binary paths and runtime working directories rather than embedding absolute
+producer paths in tests.
+
+The producer restores a small timing history from successful full or merged
+runs. Cache identity is independent of collector/source revisions and
+optional bootstrap paths, but includes the logical suite, platform, flags
+and selection. A suite may specify a workspace-relative `timing-seed` JSON
+file (records: binary_id, test_name, seconds) to initialize an empty history.
+Every consumer verifies the exact transported history digest and assigns
+the current admitted tests longest-first to the least-loaded shard. Missing
+history never removes a test; new tests use a median estimate. The producer
+does not run test discovery again merely to compute the partition.
+
+Each worker writes a verified receipt for its partition (including empty
+partitions). The merger independently lists the archive's admitted tests,
+requires their exact disjoint union, and only then publishes a complete
+coverage baseline. LLVM reports use the actual instrumented objects and
+source-root mappings, without invoking Cargo again. When a managed compiler
+records a stable canonical workspace prefix, set the scope's
+`coverage-workspace-root` to that exact prefix; the producer records it in
+the archive. Do not guess a source-root mapping or collapse nested workspaces
+onto a common ambiguous prefix. The default source identity remains physical.
+
+The default `test-phase: full` retains single-job execution for short
+suites. Measure end-to-end wall time before adopting sharding: artifact
+transfer, worker provisioning, and duplicated test discovery can outweigh
+parallel execution savings.
