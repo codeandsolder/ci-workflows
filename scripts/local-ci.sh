@@ -249,7 +249,7 @@ while IFS= read -r entry; do
             rust-sccache) rust_job ;;
             *) fail "unsupported invocation: $kind" ;;
         esac
-    )
+    ) </dev/null
     jq --arg id "$id" '.[$id]=true' "$scratch/results.json" >"$scratch/results.tmp"
     mv "$scratch/results.tmp" "$scratch/results.json"
 done < <(jq -c '.jobs[]' "$scratch/plan.json")
