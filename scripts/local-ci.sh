@@ -229,11 +229,19 @@ strict_scope_compile() {
 rust_job() {
     local flags command prepare strict_output directories
     resolve_contract "$shared/.github/workflows/rust-sccache.yml"
-    only_inputs prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server
+    only_inputs prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server test-phase test-artifact-group test-shard-count test-shard-index test-archive-assets test-dependencies-succeeded
     require_input validation-tier routine
     require_input cache-execution native
     require_input checkout-submodules false
     require_input test-suites ""
+    # This local planner does not implement the artifact/matrix graph; never
+    # silently accept an execution phase it cannot reproduce.
+    require_input test-phase full
+    require_input test-artifact-group ""
+    require_input test-shard-count 1
+    require_input test-shard-index 0
+    require_input test-archive-assets '[]'
+    require_input test-dependencies-succeeded false
     require_input rust-components ""
     require_input rust-targets ""
     require_input uv-version ""
