@@ -23,6 +23,8 @@
     "policy-wasm/**",
     "scripts/fleet-scope.mjs",
     "scripts/test-policy-wasm.sh",
+    "scripts/test-local-ci.sh",
+    "scripts/local-ci.sh",
     ".github/actions/cargo-release-quarantine/**",
     ".github/workflows/cargo-release-quarantine.yml",
     ".github/actions/resolve-rust-toolchain/**",

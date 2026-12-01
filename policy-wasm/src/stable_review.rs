@@ -34,48 +34,6 @@ enum ReviewDecision {
     Create { title: String, body: String },
 }
 
-fn valid_date(date: &str) -> bool {
-    let bytes = date.as_bytes();
-    if bytes.len() != 10
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || !bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| matches!(i, 4 | 7) || b.is_ascii_digit())
-    {
-        return false;
-    }
-    let Ok(year) = date[..4].parse::<u32>() else {
-        return false;
-    };
-    let Ok(month) = date[5..7].parse::<usize>() else {
-        return false;
-    };
-    let Ok(day) = date[8..].parse::<usize>() else {
-        return false;
-    };
-    if year == 0 || !(1..=12).contains(&month) {
-        return false;
-    }
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = [
-        31,
-        if leap { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    (1..=days[month - 1]).contains(&day)
-}
-
 fn validated_version(value: &str) -> Result<String, Box<dyn Error>> {
     let (version, description) = value
         .split_once(char::is_whitespace)
@@ -115,7 +73,7 @@ fn parse_manifest(source: &str) -> Result<Release, Box<dyn Error>> {
 }
 
 fn validate(release: &Release) -> Result<(), Box<dyn Error>> {
-    if !valid_date(&release.date) {
+    if crate::calendar::date_ms(&release.date).is_err() {
         return Err("invalid stable Rust release date".into());
     }
     if validated_version(&release.version)? != release.version {

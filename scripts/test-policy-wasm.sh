@@ -8,6 +8,8 @@ for test in \
   policy-wasm/sccache.test.mjs \
   policy-wasm/quarantine.test.mjs \
   policy-wasm/cargo-affected.test.mjs \
+  policy-wasm/ci-plan.test.mjs \
+  scripts/nightly-toolchain.test.mjs \
   policy-wasm/checklist-labels.test.mjs \
   scripts/rust-release-review.test.mjs \
   scripts/runner-availability.test.mjs \
