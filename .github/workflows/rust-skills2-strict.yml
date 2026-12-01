@@ -2,12 +2,13 @@ name: Strict Rust
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -24,3 +25,13 @@ jobs:
           {"name":"portable-native","directory":"policy-wasm"},
           {"name":"portable-wasi","directory":"policy-wasm","cargo":["--locked","--workspace","--bins","--target","wasm32-wasip1"]}
         ]
+
+  terminal:
+    name: Provider strict Rust merge gate
+    needs: [strict-rust]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["strict-rust","success"]]

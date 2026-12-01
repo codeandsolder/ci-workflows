@@ -2,25 +2,27 @@ name: Mandatory Rust dependency quality smoke
 
 on:
   pull_request:
-    paths:
-      - ".github/actions/rust-dependency-quality/**"
-      - ".github/workflows/rust-dependency-quality-smoke.yml"
+  merge_group:
   push:
     branches: [main]
-    paths:
-      - ".github/actions/rust-dependency-quality/**"
-      - ".github/workflows/rust-dependency-quality-smoke.yml"
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  selection:
+    uses: ./.github/workflows/provider-scope.yml
+    with:
+      scope: rust-dependency-quality-smoke
+
   dependency-quality:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -72,3 +74,13 @@ jobs:
           assert.equal(result.anointExitCode, 1);
           assert(result.anoint.findings.some(f => f.kind === 'CapabilityOverlap' && f.current === 'wreq+reqwest'), 'Expected HTTP provider overlap');
           JS
+
+  terminal:
+    name: Provider dependency quality merge gate
+    needs: [selection, dependency-quality]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["selection","success"],["dependency-quality","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"]]

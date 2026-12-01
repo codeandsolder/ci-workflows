@@ -2,60 +2,32 @@ name: Clone regression smoke
 
 on:
   pull_request:
-    paths:
-      - .github/actions/clone-regression/**
-      - .github/actions/clone-regression-test/**
-      - .github/workflows/clone-regression.yml
-      - .github/workflows/clone-regression-smoke.yml
-      - .github/scripts/run-clone-regression.sh
-      - policy-wasm/src/clones.rs
-      - policy-wasm/src/clones/**
-      - policy-wasm/src/main.rs
-      - policy-wasm/src/workspace.rs
-      - policy-wasm/src/yaml.rs
-      - policy-wasm/run.mjs
-      - policy-wasm/workspace.mjs
-      - policy-wasm/module.mjs
-      - policy-wasm/Cargo.*
-      - policy-wasm/clones.test.mjs
-      - policy-wasm/sccache.test.mjs
-      - policy-wasm/test-workspace.mjs
-      - .github/scripts/test-clone-regression.sh
+  merge_group:
   push:
     branches: [main]
-    paths:
-      - .github/actions/clone-regression/**
-      - .github/actions/clone-regression-test/**
-      - .github/workflows/clone-regression.yml
-      - .github/workflows/clone-regression-smoke.yml
-      - .github/scripts/run-clone-regression.sh
-      - policy-wasm/src/clones.rs
-      - policy-wasm/src/clones/**
-      - policy-wasm/src/main.rs
-      - policy-wasm/src/workspace.rs
-      - policy-wasm/src/yaml.rs
-      - policy-wasm/run.mjs
-      - policy-wasm/workspace.mjs
-      - policy-wasm/module.mjs
-      - policy-wasm/Cargo.*
-      - policy-wasm/clones.test.mjs
-      - policy-wasm/sccache.test.mjs
-      - policy-wasm/test-workspace.mjs
-      - .github/scripts/test-clone-regression.sh
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  selection:
+    uses: ./.github/workflows/provider-scope.yml
+    with:
+      scope: clone-regression-smoke
+
   gate:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     uses: ./.github/workflows/clone-regression.yml
 
   integration:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     name: Clone gate semantics
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -63,3 +35,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify exact, renamed, existing-edit, move and advisory clones
         uses: ./.github/actions/clone-regression-test
+
+  terminal:
+    name: Provider clone smoke merge gate
+    needs: [selection, gate, integration]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["selection","success"],["gate","${{ ((needs.selection.outputs.selected == 'false') || !(github.event_name != 'workflow_dispatch')) && 'skipped' || 'success' }}"],["integration","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"]]

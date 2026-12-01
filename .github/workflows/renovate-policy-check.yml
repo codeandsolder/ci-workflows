@@ -1,28 +1,9 @@
 name: Shared Renovate policy invariants
 on:
   pull_request:
-    paths:
-      - renovate.json
-      - renovate-ci-trust-root.json
-      - renovate-fleet.json
-      - renovate-upstream-fork.json
-      - renovate-native-automerge.json
-      - scripts/native-renovate-automerge*.mjs
-      - scripts/check-renovate-policy.cjs
-      - .github/workflows/renovate-policy-check.yml
-      - .github/workflows/renovate-config.yml
+  merge_group:
   push:
     branches: [main]
-    paths:
-      - renovate.json
-      - renovate-ci-trust-root.json
-      - renovate-fleet.json
-      - renovate-upstream-fork.json
-      - renovate-native-automerge.json
-      - scripts/native-renovate-automerge*.mjs
-      - scripts/check-renovate-policy.cjs
-      - .github/workflows/renovate-policy-check.yml
-      - .github/workflows/renovate-config.yml
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -30,7 +11,14 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  selection:
+    uses: ./.github/workflows/provider-scope.yml
+    with:
+      scope: renovate-policy-check
+
   policy:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     runs-on: ubuntu-26.04
     steps:
       - name: Check out central policy
@@ -40,4 +28,16 @@ jobs:
           node scripts/check-renovate-policy.cjs
           node --test scripts/native-renovate-automerge.test.mjs
   upstream-validator:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     uses: ./.github/workflows/renovate-config.yml
+
+  terminal:
+    name: Provider Renovate policy merge gate
+    needs: [selection, policy, upstream-validator]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["selection","success"],["policy","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"],["upstream-validator","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"]]
