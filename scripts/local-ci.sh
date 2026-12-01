@@ -3,12 +3,19 @@
 # No workflow decisions in shell: use the pinned provider contracts and their
 # existing native validation entrypoints. Unsupported capabilities fail closed.
 set -euo pipefail
-[[ $# -ge 4 ]] || { echo "usage: $0 BASE_SHA TARGET_BRANCH RUST_SKILLS2_REPO CI_WORKFLOWS_REPO [REQUIRED_KIND...]" >&2; exit 2; }
+[[ $# -ge 4 ]] || { echo "usage: $0 BASE_SHA TARGET_BRANCH RUST_SKILLS2_REPO CI_WORKFLOWS_REPO [--native-context OUTPUT] [REQUIRED_KIND...]" >&2; exit 2; }
 base=$1
 branch=$2
 skills_repo=$(realpath "$3")
 shared_repo=$(realpath "$4")
 shift 4
+native_context=''
+if [[ ${1:-} == --native-context ]]; then
+    [[ $# -ge 2 && $2 == /* ]] || { echo "absolute native context output required" >&2; exit 2; }
+    native_context=$(realpath -m -- "$2")
+    [[ ! -e "$native_context" && ! -L "$2" && -d $(dirname -- "$native_context") ]] || { echo "native context output must be new" >&2; exit 2; }
+    shift 2
+fi
 provider=$(cd -- "$(dirname -- "$0")/.." && pwd)
 planner="$provider/policy-wasm/ci-plan.mjs"
 module="$provider/policy-wasm/module.json"
@@ -22,6 +29,10 @@ clean_candidate() {
     [[ "$(git rev-parse HEAD)" == "$head" ]]
 }
 clean_candidate
+if [[ -n "$native_context" ]]; then
+    [[ "$native_context" != "$root" && "$native_context/" != "$root/"* ]] || { echo "native context output must be outside caller" >&2; exit 2; }
+    [[ -z "${CARGO_ENCODED_RUSTFLAGS:-}" ]] || { echo "encoded Rust flags would override native context" >&2; exit 2; }
+fi
 : "${CARGO_TARGET_DIR:?isolated campaign build directory required}"
 scratch=$(mktemp -d "$(dirname "$CARGO_TARGET_DIR")/local-ci.XXXXXXXX")
 cleanup() {
@@ -242,6 +253,19 @@ rust_job() {
         [[ $(uname -m) == x86_64 ]] || fail "auto Rust flags require supported native architecture"
         flags="-C target-cpu=x86-64-v2"
     fi
+    # Require one unambiguous routine native compiler configuration.
+    if [[ -n "$native_context" ]]; then
+        local context
+        context=$(jq -cn --arg base "$base" --arg head "$head" --arg branch "$branch" \
+            --arg compiler "$RUSTUP_TOOLCHAIN" --arg flags "$flags" \
+            --arg target "$CARGO_TARGET_DIR" --arg build "${CARGO_BUILD_BUILD_DIR:-}" \
+            '{base:$base,head:$head,branch:$branch,compiler:$compiler,rustflags:$flags,target_dir:$target,build_dir:$build}')
+        if [[ -f "$scratch/native-context.json" ]]; then
+            [[ $(<"$scratch/native-context.json") == "$context" ]] || fail "conflicting routine native build contexts"
+        else
+            printf '%s\n' "$context" >"$scratch/native-context.json"
+        fi
+    fi
     prepare=$(input prepare-command)
     command=$(input command)
     [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" ]] || fail "empty Rust validation operation"
@@ -312,3 +336,8 @@ if [[ -n "$compiler_channel" ]]; then [[ "$compiler_channel" == "$RUSTUP_TOOLCHA
 jq -n --arg compiler "$compiler_channel" --slurpfile plan "$scratch/plan.json" --slurpfile results "$scratch/results.json" \
     '{plan:$plan[0],base:$plan[0].base,head:$plan[0].head,compiler:(if $compiler=="" then null else $compiler end),results:$results[0]}' >"$scratch/report.json"
 node "$planner" verify "$module" "$root" "$scratch/report.json"
+if [[ -n "$native_context" ]]; then
+    [[ -f "$scratch/native-context.json" ]] || fail "no routine native build context"
+    # Emit only after every required job and exact-plan verification passed.
+    (set -o noclobber; cat "$scratch/native-context.json" >"$native_context")
+fi
