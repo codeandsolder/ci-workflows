@@ -57,7 +57,8 @@
     "languages/wgsl/Cargo.*",
     "policy-wasm/**",
     "rust-toolchain.toml",
-    "scripts/nightly-toolchain*.mjs"
+    "scripts/nightly-toolchain*.mjs",
+    "scripts/promote-strict-policy.mjs"
   ],
   "renovate-policy-check": [
     "renovate.json",
