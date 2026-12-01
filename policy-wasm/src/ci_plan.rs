@@ -330,7 +330,7 @@ fn plan(request: Request) -> Result<Plan, String> {
     let toolchain = request
         .toolchain_manifest
         .as_deref()
-        .map(toolchain_channel)
+        .map(crate::toolchain::channel)
         .transpose()?;
     Ok(Plan {
         format: 1,
@@ -341,17 +341,6 @@ fn plan(request: Request) -> Result<Plan, String> {
         skipped,
         toolchain,
     })
-}
-
-fn toolchain_channel(source: &str) -> Result<String, String> {
-    let manifest: toml::Value = toml::from_str(source).map_err(|error| error.to_string())?;
-    manifest
-        .get("toolchain")
-        .and_then(|value| value.get("channel"))
-        .and_then(toml::Value::as_str)
-        .filter(|channel| !channel.is_empty())
-        .map(str::to_owned)
-        .ok_or_else(|| "missing native toolchain channel".into())
 }
 
 #[derive(Deserialize)]

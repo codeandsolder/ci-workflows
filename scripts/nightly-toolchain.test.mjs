@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseToolchain, nightlyDate, publication, publicationTime, readPin, requireAge } from '../.github/actions/resolve-rust-toolchain/select.mjs';
+import * as host from '../.github/actions/resolve-rust-toolchain/select.mjs';
+const module = process.argv[2];
+const readPin = source => host.readPin(source, module);
+const nightlyDate = channel => host.nightlyDate(channel, module);
+const chooseToolchain = input => host.chooseToolchain(input, module);
+const publicationTime = (channel, header, now) => host.publicationTime(channel, header, now, module);
+const publication = (channel, now, request) => host.publication(channel, now, request, module);
+const requireAge = (channel, now, lookup) => host.requireAge(channel, now, lookup, module);
 const now = Date.parse('2026-11-22T13:00:00Z');
 const pin = 'nightly-2026-11-12';
 const candidate = 'nightly-2026-11-19';
@@ -30,7 +37,8 @@ test('quarantine is 72 elapsed hours, not three calendar dates', async () => {
   assert.equal(await requireAge(candidate, now, async () => published), published);
   await assert.rejects(requireAge(candidate, now, async () => published + 1), /72-hour/);
   await assert.rejects(requireAge(candidate, now, async () => null), /unavailable/);
-  for (const header of [null, 'invalid', 'Wed, 18 Nov 2026 23:59:59 GMT', 'Mon, 23 Nov 2026 00:00:00 GMT']) {
+  await assert.rejects(requireAge(candidate, now, async () => published - 86400000), /timestamp/);
+  for (const header of [null, 'invalid', 'Fri, 19 Nov 2026 13:00:00 GMT', 'Wed, 18 Nov 2026 23:59:59 GMT', 'Mon, 23 Nov 2026 00:00:00 GMT']) {
     assert.throws(() => publicationTime(candidate, header, now));
   }
 });

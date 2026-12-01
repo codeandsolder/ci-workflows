@@ -1,4 +1,5 @@
 mod cache;
+mod calendar;
 mod cargo_affected;
 mod checklist_labels;
 mod ci_plan;
@@ -11,6 +12,7 @@ mod runner_admission;
 mod rust_tests;
 mod shell;
 mod stable_review;
+mod toolchain;
 mod workflow;
 mod workflow_inputs;
 mod workspace;
@@ -27,6 +29,10 @@ use std::{
 // filesystem traversal or additional native arguments.
 fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
     match policy {
+        "toolchain" => {
+            toolchain::execute()?;
+            return Ok(true);
+        }
         "ci-contract" => {
             workflow_inputs::execute()?;
             return Ok(true);

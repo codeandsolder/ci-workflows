@@ -37,6 +37,12 @@ jobs:
           sparse-checkout: |
             .github/actions/rust-dependency-quality
             .github/actions/resolve-rust-toolchain
+            policy-wasm/bridge.mjs
+            policy-wasm/run.mjs
+            policy-wasm/workspace.mjs
+            policy-wasm/module.mjs
+            policy-wasm/module.json
+            policy-wasm/module.wasm.gz
             rust-toolchain.toml
           sparse-checkout-cone-mode: false
 

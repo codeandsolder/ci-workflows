@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { decide } from './bridge.mjs';
-import { plan, verify } from './ci-plan.mjs';
+import { plan, verify, request as gitRequest } from './ci-plan.mjs';
 
 const module = resolve(process.argv[2] ?? fileURLToPath(new URL('./module.json', import.meta.url)));
 const sha = 'a'.repeat(40);
@@ -96,4 +96,29 @@ test('provider inputs are typed and defaulted at the exact reusable contract', (
   assert.throws(() => decide('ci-contract', {workflow, inputs: {command:'cargo test', gate:'off'}}, module));
   assert.throws(() => decide('ci-contract', {workflow, inputs: {command:'cargo test', unknown:'x'}}, module));
   assert.throws(() => decide('ci-contract', {workflow, inputs: {}}, module));
+});
+
+test('Git inputs reject non-UTF8 workflow bytes, non-commit baselines and symlinked compiler pins', t => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-plan-inputs-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], {encoding:'utf8'}).trim();
+  git('init','-qb','main');
+  git('config','user.name','CI test');
+  git('config','user.email','ci-test@example.invalid');
+  writeFileSync(join(root,'README.md'),'base');
+  git('add','.'); git('commit','-qm','base');
+  const base = git('rev-parse','HEAD');
+  git('tag','-am','annotation','baseline',base);
+  const tag = git('rev-parse','baseline');
+  mkdirSync(join(root,'.github','workflows'), {recursive:true});
+  const file = join(root,'.github','workflows','test.yml');
+  writeFileSync(file, Buffer.from([0xff,0xfe]));
+  git('add','.'); git('commit','-qm','invalid bytes');
+  assert.throws(() => gitRequest(root,base,git('rev-parse','HEAD'),'main'), /UTF-8|encoded data/);
+  writeFileSync(file,document(call('source-quality')));
+  symlinkSync('README.md',join(root,'rust-toolchain.toml'));
+  git('add','.'); git('commit','-qm','symlink');
+  const head = git('rev-parse','HEAD');
+  assert.throws(() => gitRequest(root,base,head,'main'), /tracked regular file/);
+  assert.throws(() => gitRequest(root,tag,head,'main'), /immutable base and head commit/);
 });

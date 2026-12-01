@@ -1,74 +1,43 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { decide } from '../../../policy-wasm/bridge.mjs';
 
-const DAY = 86_400_000;
-const QUARANTINE = 3 * DAY;
-
-export function nightlyDate(channel) {
-  if (!/^nightly-\d{4}-\d{2}-\d{2}$/.test(channel)) throw Error('expected a dated nightly: ' + channel);
-  const day = channel.slice(8);
-  const date = Date.parse(day + 'T00:00:00Z');
-  if (!Number.isFinite(date) || new Date(date).toISOString().slice(0,10) !== day) {
-    throw Error('invalid nightly date: ' + channel);
-  }
-  return date;
+// Native transport only: the Rust/WASI module owns the compiler policy.
+export function nightlyDate(channel, module) {
+  return decide('toolchain', {op:'nightly-date', channel}, module);
 }
 
-export function readPin(text) {
-  // This is the rustup [toolchain] table, not a general TOML parser.
-  const table = text.match(/^\[toolchain\][ \t]*(?:#.*)?\r?\n([\s\S]*?)(?=^\[|(?![\s\S]))/m);
-  const pins = table?.[1].match(/^[ \t]*channel[ \t]*=[ \t]*["'][^"'\r\n]+["'][ \t]*(?:#.*)?$/gm) ?? [];
-  if (pins.length !== 1) throw Error('expected exactly one literal [toolchain].channel');
-  return pins[0].match(/=[ \t]*["']([^"']+)["']/)[1];
+export function readPin(manifest, module) {
+  return decide('toolchain', {op:'pin', manifest}, module);
 }
 
-export function chooseToolchain({ tier, requested, caller }) {
-  if (tier === 'release') {
-    // Explicit external compatibility contracts may still be tested at release.
-    const selected = requested || caller;
-    if (!selected) throw Error('release CI requires an explicit compatibility compiler or a native repository pin');
-    return selected;
-  }
-  if (tier !== 'routine') throw Error('unknown validation tier: ' + tier);
-  if (!caller) throw Error('routine CI requires a root rust-toolchain.toml');
-  const selected = caller;
-  nightlyDate(selected);
-  if (requested && requested !== selected) throw Error('routine CI compiler must match the repository pin: ' + selected);
-  return selected;
+export function chooseToolchain({tier, requested, caller}, module) {
+  return decide('toolchain', {op:'choose', tier, requested, caller}, module);
 }
 
-export function publicationTime(channel, lastModified, now) {
-  const date = nightlyDate(channel);
-  const published = Date.parse(lastModified ?? '');
-  if (!Number.isFinite(published) || published < date || published > now) {
-    throw Error('missing or invalid nightly manifest publication timestamp: ' + channel);
-  }
-  return published;
+export function publicationTime(channel, lastModified, now, module) {
+  return decide('toolchain', {op:'publication', channel, last_modified:lastModified, now_ms:now}, module);
 }
 
-export async function publication(channel, now = Date.now(), request = fetch) {
-  nightlyDate(channel);
+export async function publication(channel, now = Date.now(), request = fetch, module) {
+  nightlyDate(channel, module);
   const response = await request('https://static.rust-lang.org/dist/' + channel.slice(8) +
-    '/channel-rust-nightly.toml', { method: 'HEAD', signal: AbortSignal.timeout(20_000) });
+    '/channel-rust-nightly.toml', {method:'HEAD', signal:AbortSignal.timeout(20_000)});
   if (response.status === 404 || response.status === 403) return null;
   if (!response.ok) throw Error('nightly manifest lookup returned HTTP ' + response.status);
-  return publicationTime(channel, response.headers.get('last-modified'), now);
+  return publicationTime(channel, response.headers.get('last-modified'), now, module);
 }
 
-export async function requireAge(channel, now = Date.now(), lookup = publication) {
-  const published = await lookup(channel, now);
-  if (published === null || now - published < QUARANTINE) {
-    throw Error('nightly unavailable or below 72-hour quarantine: ' + channel);
-  }
-  return published;
+export async function requireAge(channel, now = Date.now(), lookup, module) {
+  const published = await (lookup ? lookup(channel, now) : publication(channel, now, fetch, module));
+  return decide('toolchain', {op:'age', channel, published_ms:published, now_ms:now}, module);
 }
 
-export function loadCaller(path) {
+export function loadCaller(path, module) {
   const manifest = join(path, 'rust-toolchain.toml');
-  const legacy = join(path, 'rust-toolchain');
-  if (existsSync(legacy)) throw Error('use a native rust-toolchain.toml rather than rust-toolchain');
-  return existsSync(manifest) ? readPin(readFileSync(manifest, 'utf8')) : null;
+  if (existsSync(join(path, 'rust-toolchain'))) throw Error('use a native rust-toolchain.toml rather than rust-toolchain');
+  return existsSync(manifest) ? readPin(readFileSync(manifest, 'utf8'), module) : null;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -78,7 +47,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(new Date(await requireAge(args[0])).toISOString());
     } else if (mode === 'resolve' && args.length === 3) {
       const [tier, requested, callerDir] = args;
-      const channel = chooseToolchain({ tier, requested, caller: loadCaller(callerDir) });
+      const channel = chooseToolchain({tier, requested, caller:loadCaller(callerDir)});
       if (channel.startsWith('nightly')) await requireAge(channel);
       console.log(channel);
     } else {

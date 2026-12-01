@@ -6,32 +6,49 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decide } from './bridge.mjs';
 
+const decoder = new TextDecoder('utf-8', {fatal:true});
+
 function git(root, args) {
-  return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return decoder.decode(execFileSync('git', ['-C', root, ...args], {maxBuffer:64 * 1024 * 1024}));
+}
+
+function entries(root, head, directory) {
+  return git(root, ['ls-tree', '-r', '-z', head, '--', directory]).split('\0').filter(Boolean).map(entry => {
+    const tab = entry.indexOf('\t');
+    if (tab < 0) throw new Error('invalid Git tree entry');
+    const [mode, type, object] = entry.slice(0, tab).split(' ');
+    return {mode, type, object, name:entry.slice(tab + 1)};
+  });
+}
+
+function blob(root, entry) {
+  if (!/^100(644|755)$/.test(entry.mode) || entry.type !== 'blob' || !/^[0-9a-f]{40}$/.test(entry.object)) {
+    throw new Error('CI input must be a tracked regular file: ' + entry.name);
+  }
+  return git(root, ['cat-file', 'blob', entry.object]);
 }
 
 export function request(root, base, head, branch) {
-  if (!/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(head)) {
-    throw new Error('CI planning requires immutable base and head commit SHAs');
+  for (const sha of [base, head]) {
+    if (!/^[0-9a-f]{40}$/.test(sha) || git(root, ['rev-parse', '--verify', sha + '^{commit}']).trim() !== sha) {
+      throw new Error('CI planning requires immutable base and head commit SHAs');
+    }
   }
   git(root, ['check-ref-format', 'refs/heads/' + branch]);
   git(root, ['merge-base', '--is-ancestor', base, head]);
-  if (git(root, ['rev-parse', '--verify', head + '^{commit}']).trim() !== head) {
-    throw new Error('plan head is not a commit');
-  }
-  const paths = git(root, ['ls-tree', '-r', '-z', head, '--', '.github/workflows']).split('\0').filter(Boolean);
   const workflows = Object.create(null);
-  for (const entry of paths) {
-    const tab = entry.indexOf('\t');
-    const [mode, type, object] = entry.slice(0, tab).split(' ');
-    const name = entry.slice(tab + 1);
-    if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(name)) continue;
-    if (!/^100(644|755)$/.test(mode) || type !== 'blob') throw new Error('workflow must be a tracked regular file: ' + name);
-    workflows[name] = git(root, ['cat-file', 'blob', object]);
+  for (const entry of entries(root, head, '.github/workflows')) {
+    if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(entry.name)) workflows[entry.name] = blob(root, entry);
   }
-  const toolchainEntry = git(root, ['ls-tree', head, '--', 'rust-toolchain.toml']);
-  const toolchain_manifest = toolchainEntry ? git(root, ['show', head + ':rust-toolchain.toml']) : null;
-  return { base, head, branch, workflows, toolchain_manifest };
+  if (entries(root, head, 'rust-toolchain').length) {
+    throw new Error('use a native rust-toolchain.toml rather than rust-toolchain');
+  }
+  const toolchain = entries(root, head, 'rust-toolchain.toml');
+  if (toolchain.length > 1 || toolchain.some(entry => entry.name !== 'rust-toolchain.toml')) {
+    throw new Error('rust-toolchain.toml must be a tracked regular file');
+  }
+  const toolchain_manifest = toolchain.length ? blob(root, toolchain[0]) : null;
+  return {base, head, branch, workflows, toolchain_manifest};
 }
 
 export function plan(module, root, base, head, branch) {

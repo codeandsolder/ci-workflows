@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Real Git and packaged WASI through the provider host adapter. No Rust
-# compilation or network-dependent source tools in this fixture.
+# Real Git and packaged WASI through the provider host adapter, including
+# native Rust commands through the already configured mandatory compiler cache.
 set -euo pipefail
 provider=$(git rev-parse --show-toplevel)
 revision=$(git rev-parse HEAD)
+: "${RUSTC_WRAPPER:?managed compiler cache required for the native smoke}"
+: "${RUSTUP_TOOLCHAIN:?provider compiler required}"
 tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/local-ci-fixture.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 repo="$tmp/repo"
@@ -11,14 +13,39 @@ git init -q -b main "$repo"
 git -C "$repo" config user.name "CI fixture"
 git -C "$repo" config user.email "ci-fixture@example.invalid"
 printf 'base\n' >"$repo/README.md"
+mkdir -p "$repo/src" "$tmp/target"
+printf '[package]\nname = "local-ci-fixture"\nversion = "0.1.0"\nedition = "2024"\n' >"$repo/Cargo.toml"
+printf '[toolchain]\nchannel = "%s"\n' "$RUSTUP_TOOLCHAIN" >"$repo/rust-toolchain.toml"
+cat >"$repo/src/lib.rs" <<'RS'
+pub const fn answer() -> u32 {
+    42
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn answer() {
+        assert_eq!(super::answer(), 42);
+    }
+}
+RS
+export CARGO_TARGET_DIR="$tmp/target"
+(cd "$repo"; cargo generate-lockfile --offline)
 git -C "$repo" add .
 git -C "$repo" commit -qm base
 base=$(git -C "$repo" rev-parse HEAD)
-mkdir -p "$repo/.github/workflows" "$tmp/target"
+mkdir -p "$repo/.github/workflows"
 cat >"$repo/.github/workflows/unconventional.yaml" <<YAML
 name: Local provider smoke
 on: push
 jobs:
+  rust:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
+    with:
+      prepare-command: exit 0
+      command: |
+        cargo test --locked
+        cargo doc --locked --no-deps
   quality:
     uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@$revision
   quarantine:
@@ -35,11 +62,12 @@ jobs:
 YAML
 git -C "$repo" add .
 git -C "$repo" commit -qm candidate
-export CARGO_TARGET_DIR="$tmp/target"
 (
     cd "$repo"
-    bash "$provider/scripts/local-ci.sh" "$base" main "$provider" "$provider" source-quality quarantine >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
+    bash "$provider/scripts/local-ci.sh" "$base" main "$provider" "$provider" source-quality quarantine rust-sccache >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     rg -Fq '"verified":true' "$tmp/pass.log"
+    rg -Fq 'test tests::answer ... ok' "$tmp/pass.log"
+    rg -Fq 'Generated ' "$tmp/pass.log"
     if bash "$provider/scripts/local-ci.sh" "$base" main "$provider" "$provider" strict-rust >"$tmp/missing.log" 2>&1; then
         echo 'missing mandatory operation was accepted' >&2
         exit 1
