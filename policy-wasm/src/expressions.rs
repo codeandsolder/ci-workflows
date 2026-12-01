@@ -113,10 +113,10 @@ impl<'a> Parser<'a, '_> {
     }
 }
 
-pub fn condition<'a>(
+pub fn evaluate<'a>(
     source: &'a str,
     context: &BTreeMap<&'a str, Value<'a>>,
-) -> Result<bool, String> {
+) -> Result<Value<'a>, String> {
     let trimmed = source.trim();
     let input = match trimmed.strip_prefix("${{") {
         Some(inner) => inner.strip_suffix("}}").ok_or("unterminated expression")?,
@@ -127,7 +127,14 @@ pub fn condition<'a>(
     if !parser.input.trim().is_empty() {
         return Err(format!("unsupported expression syntax: {:?}", parser.input));
     }
-    Ok(value.truth())
+    Ok(value)
+}
+
+pub fn condition<'a>(
+    source: &'a str,
+    context: &BTreeMap<&'a str, Value<'a>>,
+) -> Result<bool, String> {
+    Ok(evaluate(source, context)?.truth())
 }
 
 #[cfg(test)]

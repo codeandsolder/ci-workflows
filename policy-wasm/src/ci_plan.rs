@@ -1,6 +1,6 @@
 //! Immutable routine CI invocation plan. No host process execution in WASM.
 use crate::{
-    expressions::{Value, condition},
+    expressions::{Value, condition, evaluate},
     workflow::{full_sha, pinned, triggers},
     yaml::{Node, field, get, parse, scalar},
 };
@@ -42,7 +42,6 @@ impl Kind {
             ("codeandsolder/ci-workflows", "source-quality.yml") => Self::SourceQuality,
             ("codeandsolder/ci-workflows", "clone-regression.yml") => Self::CloneRegression,
             ("codeandsolder/ci-workflows", "workflow-concurrency.yml") => Self::WorkflowConcurrency,
-            ("codeandsolder/ci-workflows", "cargo-release-quarantine.yml") => Self::Quarantine,
             ("codeandsolder/ci-workflows", "rust-sccache.yml") => Self::RustSccache,
             ("codeandsolder/ci-workflows", "rust-dependency-gate.yml") => Self::RustDependencyGate,
             ("codeandsolder/rust-skills2", "strict-rust.yml") => Self::StrictRust,
@@ -188,7 +187,10 @@ fn dependencies(job: &Node<'_>, path: &str) -> Result<Vec<String>, String> {
     Ok(names.iter().map(|name| format!("{path}:{name}")).collect())
 }
 
-fn inline_quarantine<'a>(job: &'a Node<'_>) -> Result<&'a str, String> {
+fn inline_quarantine<'a, 'b>(
+    job: &'a Node<'_>,
+    context: &BTreeMap<&'b str, Value<'b>>,
+) -> Result<&'a str, String> {
     const PREFIX: &str = "codeandsolder/ci-workflows/.github/actions/cargo-release-quarantine@";
     let steps = get(job, "steps")
         .and_then(Node::as_vec)
@@ -202,6 +204,22 @@ fn inline_quarantine<'a>(job: &'a Node<'_>) -> Result<&'a str, String> {
         || get(checkout, "if").is_some()
     {
         return Err("unrecognized quarantine checkout".into());
+    }
+    for step in [checkout, quarantine] {
+        for name in mapping(step)?.keys() {
+            if !matches!(key(name)?, "name" | "id" | "uses" | "with") {
+                return Err("unsupported quarantine step field".into());
+            }
+        }
+    }
+    if let Some(inputs) = get(checkout, "with") {
+        for (name, value) in mapping(inputs)? {
+            match key(name)? {
+                "fetch-depth" if key(value)?.parse::<u32>().is_ok() => (),
+                "persist-credentials" if matches!(key(value)?, "true" | "false") => (),
+                _ => return Err("unsupported quarantine checkout override".into()),
+            }
+        }
     }
     let uses = field(quarantine, "uses").ok_or("missing quarantine action")?;
     let revision = uses
@@ -225,12 +243,24 @@ fn inline_quarantine<'a>(job: &'a Node<'_>) -> Result<&'a str, String> {
             return Err("unrecognized quarantine input".into());
         }
     }
-    // A routine publication uses the actual previous main SHA, not a
-    // symbolic ref which might advance after the plan was made.
+    let base = field(with, "base-ref").ok_or("missing quarantine base-ref")?;
+    let resolved = if base.trim_start().starts_with("${{") {
+        evaluate(base, context)?
+    } else {
+        Value::Text(base)
+    };
+    if Some(&resolved) != context.get("github.event.before") {
+        return Err("quarantine base-ref must resolve to the immutable push baseline".into());
+    }
     Ok(revision)
 }
 
-fn invocation(path: &str, name: &str, job: &Node<'_>) -> Result<Invocation, String> {
+fn invocation(
+    path: &str,
+    name: &str,
+    job: &Node<'_>,
+    context: &BTreeMap<&str, Value<'_>>,
+) -> Result<Invocation, String> {
     for name in mapping(job)?.keys() {
         match key(name)? {
             "name" | "if" | "uses" | "with" | "needs" | "runs-on" | "timeout-minutes"
@@ -246,7 +276,7 @@ fn invocation(path: &str, name: &str, job: &Node<'_>) -> Result<Invocation, Stri
         (
             Kind::Quarantine,
             "codeandsolder/ci-workflows",
-            inline_quarantine(job)?,
+            inline_quarantine(job, context)?,
             BTreeMap::new(),
         )
     };
@@ -275,6 +305,8 @@ fn plan(request: Request) -> Result<Plan, String> {
         ("github.ref", Value::Text(&ref_name)),
         ("github.ref_name", Value::Text(&request.branch)),
         ("github.event.before", Value::Text(&request.base)),
+        ("github.event.merge_group.base_sha", Value::Text("")),
+        ("github.event.pull_request.base.sha", Value::Text("")),
         ("github.sha", Value::Text(&request.head)),
         ("github.event.deleted", Value::Bool(false)),
         ("github.event.created", Value::Bool(false)),
@@ -303,7 +335,9 @@ fn plan(request: Request) -> Result<Plan, String> {
                 skipped.insert(id, "job condition false for branch push".into());
                 continue;
             }
-            jobs.push(invocation(path, name, job).map_err(|error| format!("{id}: {error}"))?);
+            jobs.push(
+                invocation(path, name, job, &context).map_err(|error| format!("{id}: {error}"))?,
+            );
         }
     }
     // Stable topological order, independent of YAML job ordering. Never

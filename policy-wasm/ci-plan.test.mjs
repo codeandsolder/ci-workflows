@@ -122,3 +122,18 @@ test('Git inputs reject non-UTF8 workflow bytes, non-commit baselines and symlin
   assert.throws(() => gitRequest(root,base,head,'main'), /tracked regular file/);
   assert.throws(() => gitRequest(root,tag,head,'main'), /immutable base and head commit/);
 });
+
+test('inline quarantine must check the same immutable push baseline and candidate', () => {
+  const expression = '${{ github.event.merge_group.base_sha || (github.event.before != \'0000000000000000000000000000000000000000\' && github.event.before) || \'origin/main\' }}';
+  const job = (base, checkout = '') => '  quarantine:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@' + sha + '\n' +
+    checkout + '      - uses: codeandsolder/ci-workflows/.github/actions/cargo-release-quarantine@' + sha + '\n        with:\n          hours: "72"\n          lockfile: auto\n' +
+    (base === null ? '' : '          base-ref: ' + base + '\n');
+  for (const base of ['${{ github.event.before }}', expression, 'b'.repeat(40)]) {
+    assert.equal(run({'ci.yml':document(job(base))}).jobs[0].kind, 'quarantine');
+  }
+  for (const base of [null, 'origin/main', 'c'.repeat(40), '${{ github.event.pull_request.base.sha }}']) {
+    assert.throws(() => run({'ci.yml':document(job(base))}), /quarantine base-ref/);
+  }
+  assert.throws(() => run({'ci.yml':document(job(expression,'        with:\n          ref: main\n'))}), /checkout override/);
+  assert.throws(() => run({'ci.yml':document(call('cargo-release-quarantine'))}), /unsupported/);
+});
