@@ -38,12 +38,14 @@ version = "0.1.0"
 dependencies = [
  "caseless",
  "memchr",
+ "proc-macro2",
  "ra-ap-rustc_lexer",
  "regex",
  "saphyr",
  "saphyr-parser",
  "serde",
  "serde_json",
+ "syn",
  "toml",
 ]
 
