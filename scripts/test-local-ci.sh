@@ -65,19 +65,19 @@ git -C "$repo" commit -qm candidate
 (
     cd "$repo"
     bash "$provider/scripts/local-ci.sh" "$base" main "$provider" "$provider" source-quality quarantine rust-sccache >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
-    rg -Fq '"verified":true' "$tmp/pass.log"
-    rg -Fq 'test tests::answer ... ok' "$tmp/pass.log"
-    rg -Fq 'Generated ' "$tmp/pass.log"
+    [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
+    [[ $(<"$tmp/pass.log") == *'test tests::answer ... ok'* ]]
+    [[ $(<"$tmp/pass.log") == *'Generated '* ]]
     if bash "$provider/scripts/local-ci.sh" "$base" main "$provider" "$provider" strict-rust >"$tmp/missing.log" 2>&1; then
         echo 'missing mandatory operation was accepted' >&2
         exit 1
     fi
-    rg -Fq 'missing required CI operation: strict-rust' "$tmp/missing.log"
+    [[ $(<"$tmp/missing.log") == *'missing required CI operation: strict-rust'* ]]
     printf 'dirty\n' >>README.md
     if bash "$provider/scripts/local-ci.sh" "$base" main "$provider" "$provider" >"$tmp/dirty.log" 2>&1; then
         echo 'dirty checkout was accepted' >&2
         exit 1
     fi
-    rg -Fq 'requires a clean committed candidate' "$tmp/dirty.log"
+    [[ $(<"$tmp/dirty.log") == *'requires a clean committed candidate'* ]]
 )
 echo 'Local CI host adapter smoke passed'
