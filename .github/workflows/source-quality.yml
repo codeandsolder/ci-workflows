@@ -77,7 +77,7 @@ jobs:
           manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Strict Ruff and ty for standalone Python projects
         if: ${{ !cancelled() && steps.detect.outcome == 'success' && inputs.python-quality && steps.detect.outputs.has-python == 'true' }}
-        uses: codeandsolder/rust-skills2/.github/actions/python-strict@eaf1d0cfec690cdbfe59c58608acd4dad009533d # main
+        uses: codeandsolder/rust-skills2/.github/actions/python-strict@ae295d5d81527b5761be5bcacebcf4de84e6dd58 # main
         with:
           ban-python-outside-ci: "false"
       - name: Install stable Rust for WGSL
