@@ -72,3 +72,22 @@ the shared provider's validation entrypoints rather than add a second
 Actions emulator. Hosted workflows still own their orchestration until
 they adopt the shared plan contract; the local adapter reuses their
 implementation scripts rather than claiming complete hosted parity.
+
+## Shared compiler policy
+
+`toolchain` is a JSON-input WASI operation used by the native planner and
+`resolve-rust-toolchain/select.mjs`. It owns native TOML pin parsing, routine
+versus release compiler selection, strict Gregorian dates, HTTP publication
+headers, and the 72-hour minimum age. The Node host supplies only immutable
+manifest text, the authoritative Last-Modified header, and the current UTC
+clock. The same calendar conversion validates stable release manifests and
+Renovate quarantine timestamps, with upward rounding of submillisecond
+publication fractions. A dependency metadata job may use the provider's own
+quarantined compiler without changing the caller's build compiler.
+
+The local runner uses a clean committed Git candidate; file reads reject
+invalid UTF-8, symlinked manifests and non-commit baseline objects. Caller
+preparation and validation run in distinct shells, mirroring hosted steps.
+The provider smoke exercises real Cargo tests and documentation through the
+configured mandatory sccache wrapper, including a preparation step that
+exits successfully before the validation shell starts.

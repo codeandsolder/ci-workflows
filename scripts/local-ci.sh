@@ -16,7 +16,9 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 head=$(git rev-parse HEAD)
 clean_candidate() {
-    [[ -z "$(git status --porcelain --untracked-files=all)" ]] || { echo "local CI requires a clean committed candidate" >&2; exit 2; }
+    local status
+    status=$(git status --porcelain --untracked-files=all) || return
+    [[ -z "$status" ]] || { echo "local CI requires a clean committed candidate" >&2; exit 2; }
     [[ "$(git rev-parse HEAD)" == "$head" ]]
 }
 clean_candidate
@@ -65,8 +67,8 @@ resolve_contract() {
 only_inputs() {
     local allowed actual
     allowed=$(printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length>0))')
-    actual=$(jq -c --argjson allowed "$allowed" '.inputs | keys - $allowed' <<<"$contract")
-    [[ "$actual" == '[]' ]] || fail "unsupported provider input contract: $actual"
+    actual=$(jq -c --argjson allowed "$allowed" '(.inputs | keys) as $actual | {unknown:($actual-$allowed),missing:($allowed-$actual)}' <<<"$contract")
+    jq -e '(.unknown|length)==0 and (.missing|length)==0' <<<"$actual" >/dev/null || fail "unsupported provider input contract: $actual"
 }
 input() { jq -er --arg key "$1" '.inputs[$key] | if . == null then error("missing workflow input") else tostring end' <<<"$contract"; }
 reference() { jq -er --arg key "$1" '.references[$key] | strings' <<<"$contract"; }
@@ -130,6 +132,7 @@ strict_job() {
     RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI="$(input ban-python-outside-ci)" \
         RUST_SKILLS2_PYTHON_CI_PATHS="$(input python-ci-paths)" bash "$gate/scripts/strict_python.sh"
     node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+    local remote repository
     remote=$(git remote get-url origin)
     repository=${remote%.git}; repository=${repository##*github.com/}; repository=${repository##*github.com:}
     node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" sccache "$root" "$strict_ref" "$repository"
@@ -151,7 +154,8 @@ strict_job() {
         RUST_SKILLS2_ALLOW_TEST_PANICS="$panics" bash "$gate/scripts/strict_clippy.sh" --toolchain "$RUSTUP_TOOLCHAIN"
 }
 source_job() {
-    local manifest="$scratch/languages-$ref.json" binary format
+    local manifest="$scratch/languages-$ref.json" binary
+    local -a format
     resolve_contract "$shared/.github/workflows/source-quality.yml"
     only_inputs java shell shell-format javascript wgsl python-quality
     node "$shared/languages/detect.mjs" "$root" "$manifest"
@@ -200,7 +204,10 @@ rust_job() {
     prepare=$(input prepare-command)
     command=$(input command)
     [[ -n "$command" || -n "$prepare" ]] || fail "empty Rust validation operation"
-    RUSTFLAGS="$flags" bash -euo pipefail -c "$prepare"$'\n'"$command"
+    # Actions uses separate shells for the preparation and validation steps.
+    # Do not let a preparation cd, shell option or exit skip the actual tests.
+    if [[ -n "$prepare" ]]; then RUSTFLAGS="$flags" bash -euo pipefail -c "$prepare"; fi
+    if [[ -n "$command" ]]; then RUSTFLAGS="$flags" bash -euo pipefail -c "$command"; fi
 }
 while IFS= read -r entry; do
     ref=$(jq -er .ref <<<"$entry")
