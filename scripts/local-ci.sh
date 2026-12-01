@@ -189,6 +189,7 @@ strict_scope_phase() {
 }
 strict_scope_prepare() {
     local strict_ref
+    [[ $(node "$shared/.github/actions/rust-strict-suites/run.mjs" interface) == strict-scopes-v1 ]] || fail "pinned provider lacks explicit strict-policy checkout support"
     strict_ref=$(jq -er '.checkouts[".rust-skills2-gate"] | select(.repository == "codeandsolder/rust-skills2") | .revision | strings' <<<"$contract")
     skills_checkout "$strict_ref"
     strict_output=$(mktemp "$scratch/strict-output.XXXXXXXX")

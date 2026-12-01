@@ -127,6 +127,10 @@ export function runStrictScopes(scopes, root, gate, toolchain, planDir, spawn = 
 }
 
 function main() {
+  if (process.argv.length === 3 && process.argv[2] === "interface") {
+    console.log("strict-scopes-v1");
+    return;
+  }
   if (process.argv.length !== 4) throw new Error("usage: run.mjs PHASE STRICT_POLICY_CHECKOUT");
   const root = realpathSync(process.env.GITHUB_WORKSPACE);
   const gate = realpathSync(process.argv[3]);

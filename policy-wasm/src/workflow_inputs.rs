@@ -1,6 +1,6 @@
 //! Resolve reusable workflow input contracts from the exact pinned definition.
 use crate::{
-    workflow::{full_sha, pinned},
+    workflow::{full_sha, pinned, triggers},
     yaml::{Node, field, get, parse, scalar},
 };
 use serde::{Deserialize, Serialize};
@@ -109,10 +109,11 @@ fn value(kind: &str, raw: &str) -> Result<Value, String> {
 
 fn resolve(request: Request) -> Result<Contract, String> {
     let doc = parse(&request.workflow)?;
-    let call = get(&doc, "on")
-        .and_then(|on| get(on, "workflow_call"))
+    let events = triggers(&doc);
+    let call = events
+        .get("workflow_call")
         .ok_or("missing reusable workflow_call declaration")?;
-    let definitions = get(call, "inputs");
+    let definitions = call.and_then(|node| get(node, "inputs"));
     let mut supplied = request.inputs;
     let mut inputs = BTreeMap::new();
     if let Some(definitions) = definitions {
