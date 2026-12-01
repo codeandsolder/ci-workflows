@@ -12,7 +12,7 @@ export const llvmCovVersion = toolPins['cargo-llvm-cov'].version;
 
 export const collector = {
   repository: 'https://github.com/codeandsolder/cargo-affected.git',
-  revision: 'f2a3b14b91ac3b68d50b08fe3f9307577dd2f634',
+  revision: '43c54af0756432aa92b57059829b381e04162ff1',
 };
 
 const reserved = new Set([
