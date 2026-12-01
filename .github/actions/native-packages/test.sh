@@ -55,11 +55,28 @@ export TEST_DEB_FIXTURE=$root/deb-fixture
 cat > "$root/bin/curl" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
+retry_all=false retry_count='' timeout='' retry_limit='' connect_limit='' output='' url=''
 while (($#)); do
-    if [[ $1 == --output ]]; then cp "$TEST_DEB_FIXTURE" "$2"; exit; fi
+    case "$1" in
+        --retry-all-errors) retry_all=true ;;
+        --retry) retry_count=$2; shift ;;
+        --max-time) timeout=$2; shift ;;
+        --retry-max-time) retry_limit=$2; shift ;;
+        --connect-timeout) connect_limit=$2; shift ;;
+        --output) output=$2; shift ;;
+        https://*) url=$1 ;;
+    esac
     shift
 done
-exit 1
+[[ "$retry_all" == true && "$retry_count" == 3 && "$timeout" == 300 &&
+   "$retry_limit" == 300 && "$connect_limit" == 15 &&
+   "$url" == https://example.com/oracle.deb && -n "$output" ]]
+if [[ "${TEST_DOWNLOAD_FAIL:-false}" == true ]]; then
+    # A transport failure after retries may leave a partial file.
+    printf 'partial' >"$output"
+    exit 22
+fi
+cp "$TEST_DEB_FIXTURE" "$output"
 MOCK
 cat > "$root/bin/dpkg-deb" <<'MOCK'
 #!/usr/bin/env bash
@@ -76,5 +93,13 @@ bash .github/actions/native-packages/prepare.sh hosted "$root/pinned/.sccache-ru
 : > "$TEST_LOG"
 printf 'oracle sha256:%064d https://example.com/oracle.deb\n' 7 > "$root/wrong-digest"
 if bash .github/actions/native-packages/prepare.sh hosted "$root/wrong-digest" ''; then exit 1; fi
+[[ ! -s $TEST_LOG ]]
+# A failed download must never pass its partial archive to apt.
+if TEST_DOWNLOAD_FAIL=true bash .github/actions/native-packages/prepare.sh hosted "$root/pinned/.sccache-runtime-packages" ''; then
+    echo 'Exhausted download unexpectedly accepted' >&2
+    exit 1
+else
+    [[ $? == 22 ]]
+fi
 [[ ! -s $TEST_LOG ]]
 echo 'Pinned Debian archive hosted/managed tests passed'

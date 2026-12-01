@@ -46,7 +46,12 @@ if [[ -n $manifest && ( -e $manifest || -L $manifest ) ]]; then
                 if [[ -z $digest ]]; then requested+=("$name"); continue; fi
                 if [[ -z $scratch ]]; then scratch=$(mktemp -d); chmod 755 "$scratch"; fi
                 archive=$scratch/$name.deb
-                curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 300 --output "$archive" "$url"
+                # GitHub's release-asset proxy can return nonstandard transient
+                # statuses (e.g. 618), outside curl's default retry set.
+                # Retry the same immutable URL, never substitute an archive.
+                curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+                    --retry 3 --retry-all-errors --connect-timeout 15 --max-time 300 --retry-max-time 300 \
+                    --output "$archive" "$url"
                 printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum -c -
                 [[ $(dpkg-deb -f "$archive" Package) == "$name" ]] || fail "Archive package name differs from $name"
                 pinned_versions[$name]=$(dpkg-deb -f "$archive" Version)
