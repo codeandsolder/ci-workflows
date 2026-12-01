@@ -2,14 +2,9 @@ name: Shared upstream tracking tests
 
 on:
   pull_request:
-    paths:
-      - ".github/actions/upstream-tracking/**"
-      - ".github/workflows/upstream-tracking*.yml"
+  merge_group:
   push:
     branches: [main]
-    paths:
-      - ".github/actions/upstream-tracking/**"
-      - ".github/workflows/upstream-tracking*.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -19,7 +14,14 @@ permissions:
   contents: read
 
 jobs:
+  selection:
+    uses: ./.github/workflows/provider-scope.yml
+    with:
+      scope: upstream-tracking-test
+
   test:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -38,3 +40,13 @@ jobs:
         run: bash .github/actions/upstream-tracking/generated.test.sh
       - name: Test exact release tag publication
         run: bash .github/actions/upstream-tracking/releases.integration.test.sh
+
+  terminal:
+    name: Provider upstream tracking merge gate
+    needs: [selection, test]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["selection","success"],["test","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"]]

@@ -2,58 +2,38 @@ name: Source quality module smoke
 
 on:
   pull_request:
-    paths:
-      - languages/**
-      - "**/*.java"
-      - "scripts/**/*.mjs"
-      - "scripts/**/*.cjs"
-      - ".github/actions/install-rust-toolchain/**"
-      - .github/actions/**/*.sh
-      - .github/actions/**/*.bash
-      - .github/actions/**/*.js
-      - .github/actions/**/*.mjs
-      - .github/actions/**/*.cjs
-      - .github/actions/**/*.ts
-      - .github/actions/**/*.wgsl
-      - .github/actions/detect-languages/**
-      - .github/actions/shell-quality/**
-      - .github/actions/javascript-quality/**
-      - .github/actions/setup-sccache/**
-      - .github/actions/finalize-sccache/**
-      - .github/workflows/source-quality*.yml
+  merge_group:
   push:
     branches: [main]
-    paths:
-      - languages/**
-      - "**/*.java"
-      - "scripts/**/*.mjs"
-      - "scripts/**/*.cjs"
-      - ".github/actions/install-rust-toolchain/**"
-      - .github/actions/**/*.sh
-      - .github/actions/**/*.bash
-      - .github/actions/**/*.js
-      - .github/actions/**/*.mjs
-      - .github/actions/**/*.cjs
-      - .github/actions/**/*.ts
-      - .github/actions/**/*.wgsl
-      - .github/actions/detect-languages/**
-      - .github/actions/shell-quality/**
-      - .github/actions/javascript-quality/**
-      - .github/actions/setup-sccache/**
-      - .github/actions/finalize-sccache/**
-      - .github/workflows/source-quality*.yml
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  selection:
+    uses: ./.github/workflows/provider-scope.yml
+    with:
+      scope: source-quality-smoke
+
   source-quality:
+    if: ${{ needs.selection.outputs.selected == 'true' }}
+    needs: selection
     uses: ./.github/workflows/source-quality.yml
     with:
       shell-format: false
       python-quality: false
+
+  terminal:
+    name: Provider source quality merge gate
+    needs: [selection, source-quality]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [["selection","success"],["source-quality","${{ (needs.selection.outputs.selected == 'false') && 'skipped' || 'success' }}"]]
