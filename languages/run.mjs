@@ -40,7 +40,9 @@ const batch = (paths, amount = 80) =>
 switch (module) {
   case 'shellcheck': {
     const files = verify(manifest.shell).filter(path => !path.endsWith('.zsh'));
-    for (const group of batch(files)) execute(executable, ['--severity=warning', '--', ...group]);
+    // ShellCheck only follows sources supplied as inputs. Batching breaks tracked
+    // helper analysis when a caller and its source lie in different batches.
+    if (files.length) execute(executable, ['--severity=warning', '--', ...files]);
     const zsh = manifest.shell.length - files.length;
     if (zsh > 0) console.log('ShellCheck cannot analyze ' + zsh + ' Zsh file(s); shfmt parses those.');
     break;

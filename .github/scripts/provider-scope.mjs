@@ -17,7 +17,7 @@ export function selected(root, event, payload, paths) {
   if (!Array.isArray(paths) || paths.length === 0 ||
       paths.some(path => typeof path !== 'string' || path.length === 0 ||
         path.startsWith('!') || path.startsWith(':') || path.startsWith('/') ||
-        /[?+\[\]\\]/u.test(path))) {
+        /[?+[\]\\]/u.test(path))) {
     throw new Error('Expected non-empty positive Git-compatible path globs');
   }
   const git = (...args) => spawnSync('git', ['-C', root, ...args], {
