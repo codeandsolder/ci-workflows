@@ -227,7 +227,7 @@ jobs:
           STRICT_SUITES: ${{ inputs.strict-suites }}
         run: |
           set -euo pipefail
-          node .ci-workflows/.github/actions/rust-strict-suites/run.mjs prepare
+          node .ci-workflows/.github/actions/rust-strict-suites/run.mjs prepare .rust-skills2-gate
           printf 'strict-ref=%s\n' "$(git -C .rust-skills2-gate rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Enforce tracked Python policy once
@@ -310,7 +310,7 @@ jobs:
         env:
           STRICT_SUITES: ${{ inputs.strict-suites }}
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
-        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs dependency-directories
+        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs dependency-directories .rust-skills2-gate
 
       - name: Start mandatory dependency scan alongside compilation
         id: dependency-scan
@@ -329,7 +329,7 @@ jobs:
         env:
           STRICT_SUITES: ${{ inputs.strict-suites }}
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
-        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs preflight
+        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs preflight .rust-skills2-gate
 
       - name: Install remaining Rust components and targets
         shell: bash
@@ -444,7 +444,7 @@ jobs:
         env:
           STRICT_SUITES: ${{ inputs.strict-suites }}
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
-        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs preflight
+        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs preflight .rust-skills2-gate
 
       - name: Enforce all strict Rust lint scopes
         if: inputs.strict-suites != ''
@@ -454,7 +454,7 @@ jobs:
           STRICT_SUITES: ${{ inputs.strict-suites }}
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
           STRICT_PLAN_DIR: ${{ steps.strict-early.outputs.plan-dir || steps.strict-late.outputs.plan-dir }}
-        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs compile
+        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs compile .rust-skills2-gate
 
       - name: Run unified authoritative Rust test suite
         if: inputs.test-suites != ''

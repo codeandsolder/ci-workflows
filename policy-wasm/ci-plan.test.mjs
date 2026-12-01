@@ -137,3 +137,14 @@ test('inline quarantine must check the same immutable push baseline and candidat
   assert.throws(() => run({'ci.yml':document(job(expression,'        with:\n          ref: main\n'))}), /checkout override/);
   assert.throws(() => run({'ci.yml':document(call('cargo-release-quarantine'))}), /unsupported/);
 });
+
+test('provider checkout pins belong to their exact declared paths', () => {
+  const checkout = (ref, path = '.rust-skills2-gate') => '      - uses: actions/checkout@' + sha + '\n' +
+    '        with:\n          repository: codeandsolder/rust-skills2\n          ref: ' + ref + '\n          path: ' + path + '\n';
+  const workflow = steps => 'on: workflow_call\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n' + steps;
+  const resolve = steps => decide('ci-contract', {workflow:workflow(steps),inputs:{}}, module);
+  assert.deepEqual(resolve(checkout(sha)).checkouts, {'.rust-skills2-gate': {repository:'codeandsolder/rust-skills2', revision:sha}});
+  assert.throws(() => resolve(checkout('main')), /immutable revision/);
+  assert.throws(() => resolve(checkout(sha,'../policy')), /invalid provider checkout path/);
+  assert.throws(() => resolve(checkout(sha) + checkout('b'.repeat(40))), /conflicting provider checkout/);
+});

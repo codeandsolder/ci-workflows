@@ -1,6 +1,6 @@
 //! Resolve reusable workflow input contracts from the exact pinned definition.
 use crate::{
-    workflow::full_sha,
+    workflow::{full_sha, pinned},
     yaml::{Node, field, get, parse, scalar},
 };
 use serde::{Deserialize, Serialize};
@@ -17,22 +17,67 @@ struct Request {
 struct Contract {
     inputs: BTreeMap<String, Value>,
     references: BTreeMap<String, String>,
+    checkouts: BTreeMap<String, Checkout>,
 }
 
-fn references(node: &Node<'_>, output: &mut BTreeMap<String, String>) -> Result<(), String> {
+#[derive(Serialize, Debug, PartialEq, Eq)]
+struct Checkout {
+    repository: String,
+    revision: String,
+}
+
+fn checkout(node: &Node<'_>, output: &mut BTreeMap<String, Checkout>) -> Result<(), String> {
+    let Some(inputs) = get(node, "with") else {
+        return Ok(());
+    };
+    let Some(repository @ ("codeandsolder/ci-workflows" | "codeandsolder/rust-skills2")) =
+        field(inputs, "repository")
+    else {
+        return Ok(());
+    };
+    let path = field(inputs, "path").ok_or("provider checkout requires a path")?;
+    if path.is_empty()
+        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+        || path.contains(['\\', '$'])
+    {
+        return Err("invalid provider checkout path".into());
+    }
+    let revision = field(inputs, "ref")
+        .filter(|value| full_sha(value))
+        .ok_or("provider checkout requires an immutable revision")?;
+    let pin = Checkout {
+        repository: repository.into(),
+        revision: revision.into(),
+    };
+    if output.get(path).is_some_and(|previous| previous != &pin) {
+        return Err(format!("conflicting provider checkout: {path}"));
+    }
+    output.insert(path.to_owned(), pin);
+    Ok(())
+}
+
+fn references(node: &Node<'_>, output: &mut Contract) -> Result<(), String> {
     if let Some(map) = node.as_mapping() {
-        if let Some(uses) = field(node, "uses")
-            && (uses.starts_with("codeandsolder/ci-workflows/")
-                || uses.starts_with("codeandsolder/rust-skills2/"))
-        {
-            let (path, revision) = uses
-                .rsplit_once('@')
-                .filter(|(_, revision)| full_sha(revision))
-                .ok_or_else(|| format!("mutable shared workflow/action: {uses}"))?;
-            if let Some(previous) = output.insert(path.to_owned(), revision.to_owned())
-                && previous != revision
+        if let Some(uses) = field(node, "uses") {
+            if uses.starts_with("codeandsolder/ci-workflows/")
+                || uses.starts_with("codeandsolder/rust-skills2/")
             {
-                return Err(format!("conflicting shared reference: {path}"));
+                let (path, revision) = uses
+                    .rsplit_once('@')
+                    .filter(|(_, revision)| full_sha(revision))
+                    .ok_or_else(|| format!("mutable shared workflow/action: {uses}"))?;
+                if let Some(previous) = output
+                    .references
+                    .insert(path.to_owned(), revision.to_owned())
+                    && previous != revision
+                {
+                    return Err(format!("conflicting shared reference: {path}"));
+                }
+            } else if uses.starts_with("actions/checkout@") {
+                if !pinned(uses, "actions/checkout@") {
+                    return Err(format!("mutable checkout action: {uses}"));
+                }
+                checkout(node, &mut output.checkouts)?;
             }
         }
         for child in map.values() {
@@ -109,12 +154,13 @@ fn resolve(request: Request) -> Result<Contract, String> {
             supplied.keys().collect::<Vec<_>>()
         ));
     }
-    let mut shared = BTreeMap::new();
-    references(&doc, &mut shared)?;
-    Ok(Contract {
+    let mut contract = Contract {
         inputs,
-        references: shared,
-    })
+        references: BTreeMap::new(),
+        checkouts: BTreeMap::new(),
+    };
+    references(&doc, &mut contract)?;
+    Ok(contract)
 }
 
 pub fn execute() -> Result<(), Box<dyn std::error::Error>> {

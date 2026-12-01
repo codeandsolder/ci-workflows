@@ -43,18 +43,18 @@ test('every exact selector executes even after a preceding scope fails', t => {
   const root = fixture(t);
   const scopes = parseStrictSuites('[{"name":"a"},{"name":"b","directory":"native","cargo":["--lib"],"allow-test-panics":true}]', root);
   const calls = [];
-  assert.throws(() => runStrictScopes(scopes, root, 'nightly-2026-11-23', join(root,'plans'), (program, args, opts) => {
+  assert.throws(() => runStrictScopes(scopes, root, join(root,'external-policy'), 'nightly-2026-11-23', join(root,'plans'), (program, args, opts) => {
     calls.push({program,args,opts});
     return {status: calls.length === 1 ? 1 : 0};
   }), /a: 1/);
   assert.equal(calls.length, 3);
   assert.equal(calls[1].program, 'cargo');
   assert.deepEqual(calls[1].args, ['+nightly-2026-11-23','report','future-incompatibilities']);
-  assert.deepEqual(calls[2].args, [join(root,'.rust-skills2-gate','scripts','strict_clippy.sh'),'--toolchain','nightly-2026-11-23','--phase','compile','--plan',join(root,'plans','b')]);
+  assert.deepEqual(calls[2].args, [join(root,'external-policy','scripts','strict_clippy.sh'),'--toolchain','nightly-2026-11-23','--phase','compile','--plan',join(root,'plans','b')]);
   assert.equal(calls[2].opts.env.RUST_SKILLS2_WORKING_DIRECTORY,'native');
   assert.equal(calls[2].opts.env.RUST_SKILLS2_CARGO_ARGS,'--lib');
   assert.equal(calls[2].opts.env.RUST_SKILLS2_ALLOW_TEST_PANICS,'true');
-  assert.equal(calls[2].opts.env.RUST_SKILLS2_ACTION_DIR,join(root,'.rust-skills2-gate','.github','actions','rust-strict'));
+  assert.equal(calls[2].opts.env.RUST_SKILLS2_ACTION_DIR,join(root,'external-policy','.github','actions','rust-strict'));
 });
 
 test('format the canonical workspace once, then preflight each exact scope before any compile', t => {
@@ -66,7 +66,7 @@ test('format the canonical workspace once, then preflight each exact scope befor
     {name:'separate', 'dependency-quality':false},
   ]), root);
   const calls = [];
-  const directories = preflightScopes(scopes, root, 'nightly-2026-11-23', join(root,'plans'), (program,args,opts) => {
+  const directories = preflightScopes(scopes, root, join(root,'external-policy'), 'nightly-2026-11-23', join(root,'plans'), (program,args,opts) => {
     calls.push({program,args,opts});
     if (program === 'cargo') {
       const workspace = opts.cwd === join(root,'other') ? join(root,'native') : opts.cwd;
@@ -88,7 +88,7 @@ test('reject formatting failure before any source/license checks or compilation'
   const root = fixture(t);
   const scopes = parseStrictSuites('[{"name":"a"},{"name":"b","directory":"native"}]', root);
   const phases = [];
-  assert.throws(() => preflightScopes(scopes, root, 'nightly-2026-11-23', join(root,'plans'), (program,args,opts) => {
+  assert.throws(() => preflightScopes(scopes, root, join(root,'external-policy'), 'nightly-2026-11-23', join(root,'plans'), (program,args,opts) => {
     if (program === 'cargo') return {status:0,stdout:join(opts.cwd,'Cargo.toml')};
     phases.push(args[4]);
     return {status:1};
@@ -100,7 +100,7 @@ test('stop on source or release-license rejection before later scopes compile', 
   const root = fixture(t);
   const scopes = parseStrictSuites('[{"name":"a"},{"name":"b","directory":"native"}]', root);
   const phases = [];
-  assert.throws(() => preflightScopes(scopes, root, 'nightly-2026-11-23', join(root,'plans'), (program,args,opts) => {
+  assert.throws(() => preflightScopes(scopes, root, join(root,'external-policy'), 'nightly-2026-11-23', join(root,'plans'), (program,args,opts) => {
     if (program === 'cargo') return {status:0,stdout:join(opts.cwd,'Cargo.toml')};
     phases.push(args[4]);
     return {status:args[4] === 'preflight' ? 1 : 0};
