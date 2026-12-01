@@ -157,13 +157,12 @@ strict_job() {
         RUST_SKILLS2_ALLOW_TEST_PANICS="$panics" bash "$gate/scripts/strict_clippy.sh" --toolchain "$RUSTUP_TOOLCHAIN"
 }
 source_job() {
-    local manifest="$scratch/languages-$ref.json" binary
+    local manifest="$scratch/languages-$ref.json" binary channel
     local -a format
     resolve_contract "$shared/.github/workflows/source-quality.yml"
     only_inputs java shell shell-format javascript wgsl python-quality
     node "$shared/languages/detect.mjs" "$root" "$manifest"
     if [[ "$(input java)" == true ]] && jq -e .has_java "$manifest" >/dev/null; then fail "Java quality host adapter unavailable"; fi
-    if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then fail "WGSL quality host adapter unavailable"; fi
     if [[ "$(input shell)" == true ]] && jq -e .has_shell "$manifest" >/dev/null; then
         binary=$(quality_tool shellcheck)
         node "$shared/languages/run.mjs" shellcheck "$manifest" "$binary"
@@ -179,6 +178,13 @@ source_job() {
     if [[ "$(input python-quality)" == true ]] && jq -e .has_python "$manifest" >/dev/null; then
         skills_checkout "$(reference codeandsolder/rust-skills2/.github/actions/python-strict)"
         RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI=false bash "$gate/scripts/strict_python.sh"
+    fi
+    if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then
+        : "${RUSTC_WRAPPER:?managed sccache required}"
+        [[ -f "$shared/.github/actions/resolve-rust-toolchain/select.mjs" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
+        channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$root" "$shared")
+        rustc "+$channel" --version
+        cargo "+$channel" run --locked --manifest-path "$shared/languages/wgsl/Cargo.toml" --target-dir "$scratch/wgsl-$ref" -- "$root" "$manifest"
     fi
 }
 # Shared strict-suite phases accept an explicit immutable policy checkout.

@@ -10,6 +10,9 @@ inputs:
   repository-path:
     description: Caller repository root relative to the workspace.
     default: "."
+  fallback-repository-path:
+    description: Explicit provider pin for source-only tools when the caller has no Rust pin.
+    default: ""
 outputs:
   channel:
     description: Exact compiler channel
@@ -24,7 +27,8 @@ runs:
         REQUESTED: ${{ inputs.rust-toolchain }}
         TIER: ${{ inputs.validation-tier }}
         CALLER: ${{ inputs.repository-path }}
+        FALLBACK: ${{ inputs.fallback-repository-path }}
       run: |
         set -euo pipefail
-        channel=$(node "$GITHUB_ACTION_PATH/select.mjs" resolve "$TIER" "$REQUESTED" "$CALLER")
+        channel=$(node "$GITHUB_ACTION_PATH/select.mjs" resolve "$TIER" "$REQUESTED" "$CALLER" "$FALLBACK")
         printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"

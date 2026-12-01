@@ -142,12 +142,18 @@ test('workflow rejects policy before provisioning by default, prepares only when
 
 test('cheap language checks precede expensive WGSL and Java provisioning', () => {
   const workflow = readFileSync(new URL('../../workflows/source-quality.yml', import.meta.url), 'utf8');
-  const wgsl = workflow.indexOf('      - name: Install stable Rust for WGSL');
+  const wgsl = workflow.indexOf('      - name: Resolve quarantined compiler for WGSL');
   const java = workflow.indexOf('      - name: Install Java for PMD');
   for (const step of ['Check tracked shell sources','Check tracked JavaScript and TypeScript','Strict Ruff and ty for standalone Python projects']) {
     const position = workflow.indexOf('      - name: ' + step);
     assert(position >= 0 && position < wgsl && position < java);
   }
+  const validation = workflow.slice(wgsl, java);
+  assert.match(validation, /actions\/resolve-rust-toolchain/);
+  assert.match(validation, /fallback-repository-path: \.shared-language-quality/);
+  assert.match(validation, /toolchain: .*steps\.wgsl-compiler\.outputs\.channel/);
+  assert.match(validation, /cargo "\+\$\{\{ steps\.wgsl-compiler\.outputs\.channel \}\}" run --locked/);
+  assert(!validation.includes('stable'), 'WGSL must use the resolved quarantined compiler');
   assert.match(workflow.slice(wgsl, java), /if: \$\{\{ success\(\) && steps.detect.outcome/);
   assert.match(workflow.slice(java), /if: \$\{\{ success\(\) && steps.detect.outcome/);
 });
