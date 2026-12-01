@@ -14,10 +14,18 @@ runs:
         TEST_SUITES: ${{ inputs.test-suites }}
       run: node "$GITHUB_ACTION_PATH/suite.mjs" prepare
 
-    - name: Install pinned Nextest
+    - name: Install checksum-pinned Linux X64 Nextest
+      if: runner.os == 'Linux' && runner.arch == 'X64'
+      shell: bash
+      run: |
+        binary=$(bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" cargo-nextest "$RUNNER_TEMP/nextest")
+        dirname "$binary" >> "$GITHUB_PATH"
+
+    - name: Install pinned Nextest on other platforms
+      if: runner.os != 'Linux' || runner.arch != 'X64'
       uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
       with:
-        tool: cargo-nextest@0.9.152
+        tool: cargo-nextest@${{ steps.suite.outputs.nextest-version }}
 
     - name: Install pinned cargo-affected collector
       shell: bash
@@ -33,12 +41,20 @@ runs:
         restore-keys: |
           ${{ steps.suite.outputs.prefix }}
 
-    - name: Install pinned cargo-llvm-cov reporter
-      if: ${{ steps.suite.outputs.coverage == 'true' }}
+    - name: Install checksum-pinned Linux X64 coverage reporter
+      if: steps.suite.outputs.coverage == 'true' && runner.os == 'Linux' && runner.arch == 'X64'
+      continue-on-error: true
+      shell: bash
+      run: |
+        binary=$(bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" cargo-llvm-cov "$RUNNER_TEMP/cargo-llvm-cov")
+        dirname "$binary" >> "$GITHUB_PATH"
+
+    - name: Install pinned coverage reporter on other platforms
+      if: steps.suite.outputs.coverage == 'true' && (runner.os != 'Linux' || runner.arch != 'X64')
       continue-on-error: true
       uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
       with:
-        tool: cargo-llvm-cov@0.9.2
+        tool: cargo-llvm-cov@${{ steps.suite.outputs.llvm-cov-version }}
 
     - name: Execute authoritative test scopes and generate reports
       id: full

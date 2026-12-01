@@ -9,6 +9,9 @@ revision=$(git rev-parse HEAD)
 tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/local-ci-fixture.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 repo="$tmp/repo"
+test_suites=false
+if [[ ${1-} == --test-suites ]]; then test_suites=true; shift; fi
+[[ $# -le 1 ]] || { echo "usage: $0 [--test-suites] [SKILLS_MIRROR]" >&2; exit 2; }
 skills_repo=${1:-"$tmp/skills"}
 if [[ $# == 0 ]]; then
     git init -q "$skills_repo"
@@ -44,6 +47,14 @@ cat >"$repo/tools/nested/src/lib.rs" <<'RS'
 pub const fn doubled(x: u32) -> u32 {
     x.wrapping_mul(2)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn doubles() {
+        assert_eq!(super::doubled(21), 42);
+    }
+}
 RS
 export CARGO_TARGET_DIR="$tmp/target"
 (cd "$repo"; cargo generate-lockfile --offline)
@@ -52,6 +63,14 @@ git -C "$repo" add .
 git -C "$repo" commit -qm base
 base=$(git -C "$repo" rev-parse HEAD)
 mkdir -p "$repo/.github/workflows"
+if [[ "$test_suites" == true ]]; then
+    # YAML literal is supplied by printf, rather than evaluating expressions.
+    suite_inputs=$(printf "      test-suites: '%s'\n      rust-components: rustfmt\n      rust-targets: wasm32-wasip1" '[{"name":"root","doctests":["--locked"]},{"name":"nested","directory":"tools/nested","coverage":false}]')
+    test_command="        cargo doc --locked --no-deps"
+else
+    suite_inputs=""
+    test_command=$(printf "        cargo test --locked\n        cargo doc --locked --no-deps")
+fi
 cat >"$repo/.github/workflows/unconventional.yaml" <<YAML
 name: Local provider smoke
 on:
@@ -70,9 +89,9 @@ jobs:
     with:
       strict-suites: '[{"name":"root"},{"name":"root-lib","cargo":["--locked","--lib"]},{"name":"nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
       prepare-command: cat >/dev/null; exit 0
+$suite_inputs
       command: |
-        cargo test --locked
-        cargo doc --locked --no-deps
+$test_command
   rust-second:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
     with:
@@ -98,7 +117,15 @@ git -C "$repo" commit -qm candidate
     cd "$repo"
     bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" source-quality quarantine rust-sccache >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
-    [[ $(<"$tmp/pass.log") == *'test tests::answer ... ok'* ]]
+    if [[ "$test_suites" == true ]]; then
+        [[ $(<"$tmp/pass.log") == *'Executing test scope: root'* ]]
+        [[ $(<"$tmp/pass.log") == *'Executing test scope: nested'* ]]
+        [[ $(<"$tmp/pass.log") == *'Full Nextest: 1 completed tests, 0 failures.'* ]]
+        [[ $(<"$tmp/pass.log") == *'| Lines |'* ]]
+        [[ $(<"$tmp/pass.log") != *'Coverage execution did not complete successfully'* ]]
+    else
+        [[ $(<"$tmp/pass.log") == *'test tests::answer ... ok'* ]]
+    fi
     [[ $(<"$tmp/pass.log") == *'Generated '* ]]
     [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]

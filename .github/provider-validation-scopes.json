@@ -83,7 +83,8 @@
     "rust-toolchain.toml",
     "smoke-cache/**",
     "policy-wasm/Cargo.*",
-    "policy-wasm/src/**"
+    "policy-wasm/src/**",
+    "languages/tools/**"
   ],
   "sccache-smoke": [
     ".github/workflows/rust-sccache.yml",
@@ -95,7 +96,8 @@
     ".github/actions/finalize-sccache/**",
     ".github/actions/resolve-rust-toolchain/**",
     "rust-toolchain.toml",
-    "smoke-cache/**"
+    "smoke-cache/**",
+    "languages/tools/**"
   ],
   "source-quality-smoke": [
     "languages/**",

@@ -6,7 +6,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Immutable reviewed contribution pin. Migrate to upstream only after the
 // unified collector is merged and its exact revision passes quarantine.
-export const nextestVersion = "0.9.152";
+const toolPins = JSON.parse(readFileSync(new URL('../../../languages/tools/pins.json', import.meta.url), 'utf8'));
+export const nextestVersion = toolPins['cargo-nextest'].version;
+export const llvmCovVersion = toolPins['cargo-llvm-cov'].version;
 
 export const collector = {
   repository: 'https://github.com/codeandsolder/cargo-affected.git',
@@ -175,6 +177,8 @@ function prepare(suites) {
     'coverage-dir': coverage,
     'artifact-suffix': basename(dir).slice('rust-test-suite-'.length),
     coverage: String(suites.some(suite => suite.coverage)),
+    'nextest-version': nextestVersion,
+    'llvm-cov-version': llvmCovVersion,
   };
   appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + '=' + value + '\n').join(''));
 }

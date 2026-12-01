@@ -68,7 +68,7 @@ jobs:
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
           node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           node policy-wasm/run.mjs policy-wasm/module.json concurrency .
-          bash scripts/test-local-ci.sh
+          bash scripts/test-local-ci.sh --test-suites
       - name: Verify the actual sparse caller checkout
         shell: bash
         run: |
@@ -82,6 +82,7 @@ jobs:
           test -f "$gate/.github/actions/actionlint-policy/action.yml"
           test -f "$gate/languages/actionlint/run.sh"
           test -f "$gate/languages/tools/install.sh"
+          test -f "$gate/languages/tools/pins.json"
           node "$gate/policy-wasm/run.mjs" "$gate/policy-wasm/module.json" concurrency "$GITHUB_WORKSPACE"
       - name: Verify real Renovate recheck CLI orchestration
         run: node --test scripts/renovate-quarantine-recheck.integration.test.mjs

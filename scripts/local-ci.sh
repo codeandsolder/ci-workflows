@@ -209,16 +209,43 @@ strict_scope_compile() {
     [[ -n "$plan" ]]
     STRICT_PLAN_DIR="$plan" strict_scope_phase compile
 }
+# Execute the actual pinned test-suite driver. Unlike hosted CI, baseline
+# transport is local only; authoritative collection is never replaced by a
+# shadow selection. The same driver owns both test and coverage semantics.
+test_suite_job() {
+    local driver="$shared/.github/actions/rust-test-impact/suite.mjs" output paths binary plan directory path status=0
+    output=$(mktemp "$scratch/test-suite-output.XXXXXXXX")
+    paths=$(mktemp "$scratch/test-suite-paths.XXXXXXXX")
+    GITHUB_OUTPUT="$output" TEST_SUITES="$1" node "$driver" prepare
+    plan=$(sed -n 's/^plan=//p' "$output")
+    [[ -f "$plan" ]] || fail "missing test-suite plan"
+    binary=$(quality_tool cargo-nextest)
+    directory=$(dirname "$binary")
+    export PATH="$directory:$PATH"
+    GITHUB_PATH="$paths" node "$driver" install
+    while IFS= read -r path; do
+        [[ -d "$path" ]] || fail "invalid collector installation path"
+        export PATH="$path:$PATH"
+    done < "$paths"
+    if [[ $(sed -n 's/^coverage=//p' "$output") == true ]]; then
+        if binary=$(quality_tool cargo-llvm-cov); then
+            directory=$(dirname "$binary")
+            export PATH="$directory:$PATH"
+        else
+            echo "local CI: advisory coverage reporter unavailable" >&2
+        fi
+    fi
+    TEST_SUITE_PLAN="$plan" node "$driver" execute || status=$?
+    TEST_SUITE_PLAN="$plan" node "$driver" summarize || echo "local CI: advisory coverage summary unavailable" >&2
+    return "$status"
+}
 rust_job() {
-    local flags command prepare strict_output directories
+    local flags command prepare strict_output directories test_suites components targets
     resolve_contract "$shared/.github/workflows/rust-sccache.yml"
     only_inputs prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server
     require_input validation-tier routine
     require_input cache-execution native
     require_input checkout-submodules false
-    require_input test-suites ""
-    require_input rust-components ""
-    require_input rust-targets ""
     require_input uv-version ""
     require_input node-version ""
     require_input isolate-public-sccache-server false
@@ -228,9 +255,16 @@ rust_job() {
     STRICT_TOOLCHAIN=$RUSTUP_TOOLCHAIN
     export STRICT_SUITES STRICT_TOOLCHAIN
     directories=$(input dependency-directories)
+    test_suites=$(input test-suites)
+    components=$(input rust-components)
+    targets=$(input rust-targets)
     if [[ -n "$STRICT_SUITES" && -n "$directories" ]]; then fail "strict suites already derive dependency directories"; fi
     if [[ -n "$STRICT_SUITES" ]]; then strict_scope_prepare; fi
     compiler "$(input rust-toolchain)"
+    if [[ -n "$STRICT_SUITES" ]]; then
+        bash "$shared/.github/actions/install-rust-toolchain/install.sh" "$RUSTUP_TOOLCHAIN" "clippy rustfmt" "" false
+    fi
+    if [[ -n "$test_suites" ]]; then components="$components llvm-tools-preview"; fi
     flags=$(input rustflags)
     if [[ "$flags" == auto ]]; then
         [[ $(uname -m) == x86_64 ]] || fail "auto Rust flags require supported native architecture"
@@ -238,13 +272,16 @@ rust_job() {
     fi
     prepare=$(input prepare-command)
     command=$(input command)
-    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" ]] || fail "empty Rust validation operation"
+    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
     if [[ -n "$STRICT_SUITES" ]]; then
         strict_scope_dependencies
         if [[ -z "$prepare" ]]; then strict_scope_phase preflight; fi
     elif [[ -n "$directories" ]]; then
         dependencies "$directories"
+    fi
+    if [[ -n "$components" || -n "$targets" ]]; then
+        bash "$shared/.github/actions/install-rust-toolchain/install.sh" "$RUSTUP_TOOLCHAIN" "$components" "$targets" false
     fi
     native_prerequisites "$(input apt-packages)"
     # Actions uses separate shells for the preparation and validation steps.
@@ -254,6 +291,7 @@ rust_job() {
         if [[ -n "$prepare" ]]; then strict_scope_phase preflight; fi
         strict_scope_compile
     fi
+    if [[ -n "$test_suites" ]]; then test_suite_job "$test_suites"; fi
     if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
 }
 while IFS= read -r entry; do
