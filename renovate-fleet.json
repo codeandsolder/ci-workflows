@@ -142,6 +142,21 @@
       "groupSlug": "spice-preprocess-git-family"
     },
     {
+      "description": "Update the YAML loader and parser together to preserve the shared parser event trait identity.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "saphyr",
+        "saphyr-parser"
+      ],
+      "groupName": "Saphyr YAML family",
+      "groupSlug": "saphyr-yaml-family",
+      "matchDatasources": [
+        "crate"
+      ]
+    },
+    {
       "description": "Enable CI-gated PR automerge for every dependency update and clear inherited generic age delays; the following rule enforces the external registry crate quarantine.",
       "matchPackageNames": [
         "/.*/"

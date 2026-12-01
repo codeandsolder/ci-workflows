@@ -86,6 +86,14 @@ assert.deepEqual(stable.matchUpdateTypes,['minor','patch']);
 assert.equal(stable.matchCurrentVersion,'!/^0\\./');
 assert.equal(stable.automerge,undefined);
 assert(fleet.packageRules.indexOf(stable)<fleet.packageRules.indexOf(noAge));
+// The YAML loader implements the parser's version-specific event trait.
+const yamlFamily=fleet.packageRules.find(r=>r.groupSlug==='saphyr-yaml-family');
+assert.deepEqual(yamlFamily.matchManagers,['cargo']);
+assert.deepEqual(yamlFamily.matchDatasources,['crate']);
+assert.deepEqual(yamlFamily.matchPackageNames,['saphyr','saphyr-parser']);
+assert.equal(yamlFamily.automerge,undefined);
+assert.equal(yamlFamily.enabled,undefined);
+assert(fleet.packageRules.indexOf(yamlFamily)<fleet.packageRules.indexOf(noAge));
 // The native root manifest is the only compiler source. The last rule
 // keeps dated-nightly scheduling and age constraints without a merge exception.
 assert.equal(fleet.customManagers?.length ?? 0,0,'no duplicate workflow pin extractor');
