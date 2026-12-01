@@ -50,7 +50,7 @@ cat >"$repo/src/fixture.wgsl" <<'WGSL'
 @compute @workgroup_size(1)
 fn main() {}
 WGSL
-export CARGO_TARGET_DIR="$tmp/target"
+export CARGO_TARGET_DIR="$tmp/target" CARGO_BUILD_BUILD_DIR="$tmp/target"
 (cd "$repo"; cargo generate-lockfile --offline)
 (cd "$repo/tools/nested"; cargo generate-lockfile --offline)
 git -C "$repo" add .
@@ -101,7 +101,7 @@ git -C "$repo" add .
 git -C "$repo" commit -qm candidate
 (
     cd "$repo"
-    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" source-quality quarantine rust-sccache >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
+    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/context.json" source-quality quarantine rust-sccache >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'test tests::answer ... ok'* ]]
     [[ $(<"$tmp/pass.log") == *'Generated '* ]]
@@ -109,12 +109,45 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: nested'* ]]
     [[ $(<"$tmp/pass.log") == *'Workspace: `tools/nested`'* ]]
+    jq -e --arg head "$(git rev-parse HEAD)" --arg base "$base" --arg compiler "$RUSTUP_TOOLCHAIN" --arg target "$CARGO_TARGET_DIR" '
+        .head==$head and .base==$base and .branch=="main" and .compiler==$compiler and
+        .rustflags=="-C target-cpu=x86-64-v2" and .target_dir==$target and .build_dir==$target
+    ' "$tmp/context.json"
+    # The focused test should reuse the already compiled test executable.
+    RUSTFLAGS="$(jq -er .rustflags "$tmp/context.json")" cargo test --locked --message-format=json --lib >"$tmp/focused.jsonl"
+    jq -se 'any(.[]; .reason=="compiler-artifact" and .profile.test==true and .target.name=="local_ci_fixture" and .fresh==true)' < <(sed -n '/^{"reason":/p' "$tmp/focused.jsonl")
     test ! -e .rust-skills2-gate
     if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" strict-rust >"$tmp/missing.log" 2>&1; then
         echo 'missing mandatory operation was accepted' >&2
         exit 1
     fi
     [[ $(<"$tmp/missing.log") == *'missing required CI operation: strict-rust'* ]]
+    # Distinct native configurations cannot produce one focused context.
+    cat >.github/workflows/unconventional.yaml <<YAML
+name: Conflicting native context
+on:
+  push:
+    branches: [main]
+jobs:
+  first:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
+    with:
+      rustflags: '-C target-cpu=x86-64-v2'
+      command: echo first
+  second:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
+    with:
+      rustflags: '-C target-cpu=x86-64'
+      command: echo second
+YAML
+    git add .github/workflows/unconventional.yaml
+    git commit -qm conflicting
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/conflict.json" rust-sccache >"$tmp/conflict.log" 2>&1; then
+        echo 'conflicting native contexts accepted' >&2
+        exit 1
+    fi
+    [[ $(<"$tmp/conflict.log") == *'conflicting routine native build contexts'* ]]
+    test ! -e "$tmp/conflict.json"
     printf 'dirty\n' >>README.md
     if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" >"$tmp/dirty.log" 2>&1; then
         echo 'dirty checkout was accepted' >&2
