@@ -38,7 +38,11 @@ export function compareImpact(selection, nextestLines, fullRunSucceeded) {
     if (!id) throw new Error('Test ' + event.name + ' lacks a matching Nextest suite');
     const name = event.name.slice(sep + 1);
     if (!name) throw new Error('Missing test name in ' + event.name);
-    if (event.event !== 'started') outcomes.set(testKey(id, name), {
+    const key = testKey(id, name);
+    const previous = outcomes.get(key);
+    if (['ignored', 'filtered'].includes(event.event) && previous &&
+        !['ignored', 'filtered'].includes(previous.event)) continue;
+    if (event.event !== 'started') outcomes.set(key, {
       binaryId: id, testName: name, event: event.event,
       seconds: typeof event.exec_time === 'number' && Number.isFinite(event.exec_time) && event.exec_time >= 0
         ? event.exec_time : null,

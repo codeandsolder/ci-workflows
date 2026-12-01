@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { archiveArgs, installArchivedCollector, mergeArgs, phaseContext, publishArchive, restoreAssets, shardArgs, shardDirectories } from './shards.mjs';
 
 // Immutable reviewed contribution pin. Migrate to upstream only after the
 // unified collector is merged and its exact revision passes quarantine.
@@ -10,13 +11,14 @@ export const nextestVersion = "0.9.152";
 
 export const collector = {
   repository: 'https://github.com/codeandsolder/cargo-affected.git',
-  revision: 'f2a3b14b91ac3b68d50b08fe3f9307577dd2f634',
+  revision: 'cf01318dc7d15e83b97cba52419569b7c24088f6',
 };
 
 const reserved = new Set([
   '--manifest-path', '--target-dir', '--build-dir',
   '--no-run', '--message-format', '--message-format-version',
   '--no-tests', '--fail-fast', '--no-fail-fast', '--max-fail', '--rerun',
+  '--partition', '--archive-file', '--binaries-metadata', '--cargo-metadata', '--workspace-remap', '--target-dir-remap', '--build-dir-remap',
 ]);
 
 function argumentsArray(value, name) {
@@ -33,7 +35,7 @@ function argumentsArray(value, name) {
 function parseSuite(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('test-suite must be a JSON object');
   for (const key of Object.keys(config)) {
-    if (!['name', 'directory', 'cargo', 'nextest', 'doctests', 'coverage', 'continuous'].includes(key)) throw new Error('Unknown test-suite key: ' + key);
+    if (!['name', 'directory', 'cargo', 'nextest', 'doctests', 'coverage', 'continuous', 'coverage-workspace-root'].includes(key)) throw new Error('Unknown test-suite key: ' + key);
   }
   const name = config.name;
   if (typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name)) throw new Error('test-suite name must be a filesystem-safe identifier');
@@ -45,9 +47,14 @@ function parseSuite(config) {
   if (typeof coverage !== 'boolean') throw new Error('test-suite coverage must be boolean');
   const continuous = config.continuous ?? false;
   if (typeof continuous !== 'boolean') throw new Error('test-suite continuous must be boolean');
+  const coverageRoot = config['coverage-workspace-root'] ?? null;
+  if (coverageRoot !== null && (typeof coverageRoot !== 'string' || !isAbsolute(coverageRoot) || coverageRoot === sep || /[\r\n\0]/.test(coverageRoot))) {
+    throw new Error('coverage-workspace-root must be an absolute non-root source prefix');
+  }
   return {
     name,
     directory,
+    'coverage-workspace-root': coverageRoot,
     cargo: argumentsArray(config.cargo ?? ['--workspace', '--locked'], 'cargo'),
     nextest: argumentsArray(config.nextest ?? [], 'nextest'),
     doctests: config.doctests == null ? null : argumentsArray(config.doctests, 'doctests'),
@@ -68,6 +75,7 @@ export function collectArgs(suite, impactDir, stateDir) {
   return [
     'affected', 'collect', '--state-dir', stateDir,
     ...(suite.continuous ? ['--continuous'] : []),
+    ...(suite['coverage-workspace-root'] ? ['--coverage-workspace-root', suite['coverage-workspace-root']] : []),
     '--report-json', join(impactDir, 'selection.json'), '--report-detail', 'full',
     ...(suite.coverage ? [
       '--aggregate-profile', join(impactDir, 'aggregate.profdata'),
@@ -78,28 +86,36 @@ export function collectArgs(suite, impactDir, stateDir) {
   ];
 }
 
-// Derive the reporting profile and target from Nextest's actual build
-// metadata, rather than reinterpreting its Cargo/Nextest argument grammar.
-export function reportArgs(buildMeta) {
-  const dirs = buildMeta?.['base-output-directories'];
-  if (!Array.isArray(dirs) || !dirs.length || dirs.some(dir => typeof dir !== 'string' || isAbsolute(dir))) {
-    throw new Error('Nextest build metadata has no relative output directories');
+// Use the exact instrumented objects and producer source roots. No
+// Cargo invocation, directory guessing or compilation during reporting.
+export function coverageArgs(info, cwd, gitRoot, profile) {
+  const objects = info['coverage-objects'];
+  if (!Array.isArray(objects) || !objects.length || objects.some(path => typeof path !== 'string' || !isAbsolute(path))) {
+    throw new Error('Collector did not report absolute coverage object paths');
   }
-  const profiles = new Set();
-  const targets = new Set();
-  for (const dir of dirs) {
-    const parts = dir.split(/[\\/]/);
-    if (parts.length > 2 || parts.some(part => !part || part === '.' || part === '..')) throw new Error('Unexpected Nextest output directory: ' + dir);
-    profiles.add(parts.at(-1));
-    if (parts.length === 2) targets.add(parts[0]);
+  const sourceRoots = [
+    [info['coverage-git-root'], gitRoot],
+    [info['coverage-workspace-root'], cwd],
+    [info['canonical-coverage-workspace-root'], cwd],
+  ];
+  const mappings = new Map();
+  const roots = new Set([gitRoot, cwd]);
+  for (const [from, to] of sourceRoots) {
+    if (from === null) continue;
+    if (typeof from !== 'string' || !isAbsolute(from) || from === sep) throw new Error('Invalid coverage source root');
+    if (from.includes(',') || to.includes(',')) throw new Error('LLVM path equivalence cannot represent commas');
+    roots.add(from);
+    if (from !== to) {
+      if (mappings.has(from) && mappings.get(from) !== to) throw new Error('Conflicting coverage path equivalence');
+      mappings.set(from, to);
+    }
   }
-  if (profiles.size !== 1 || targets.size > 1) throw new Error('Multiple incompatible build layouts in one Nextest run');
-  const [profile] = profiles;
-  const [target] = targets;
+  const escaped = [...roots].map(root => root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/');
   return [
-    'llvm-cov', 'report', '--workspace', '--locked',
-    ...(profile === 'debug' ? [] : profile === 'release' ? ['--release'] : ['--profile', profile]),
-    ...(target ? ['--target', target] : []),
+    '--instr-profile=' + profile,
+    ...[...mappings].sort(([a], [b]) => b.length - a.length).map(([from, to]) => '--path-equivalence=' + from + ',' + to),
+    '--include-filename-regex=^(' + escaped.join('|') + ')',
+    objects[0], ...objects.slice(1).map(path => '--object=' + path),
   ];
 }
 
@@ -129,7 +145,7 @@ function digest(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24);
 }
 
-function prepare(suites) {
+function prepare(suites, context) {
   const root = realpathSync(process.env.GITHUB_WORKSPACE);
   const dir = mkdtempSync(join(process.env.RUNNER_TEMP, 'rust-test-suite-'));
   const impact = join(dir, 'impact');
@@ -153,7 +169,7 @@ function prepare(suites) {
   if (!target || !isAbsolute(target)) throw new Error('Unified test suites require the provider runner-local Cargo target directory');
   const baselineDir = join(target, 'test-impact-baselines', group);
   const entries = compiler.map(({ suite, cwd, version }) => {
-    const scope = digest([identity, version, relative(root, cwd), suite.name, suite.cargo, suite.nextest, suite.continuous]);
+    const scope = digest([identity, version, relative(root, cwd), suite.name, suite.cargo, suite.nextest, suite.continuous, suite['coverage-workspace-root']]);
     const stateDir = join(target, 'test-impact-state', group, scope);
     const impactDir = join(impact, suite.name);
     const coverageDir = join(coverage, suite.name);
@@ -166,7 +182,7 @@ function prepare(suites) {
   });
   mkdirSync(baselineDir, { recursive: true });
   const plan = join(dir, 'plan.json');
-  writeFileSync(plan, JSON.stringify({ entries, baselineDir }));
+  writeFileSync(plan, JSON.stringify({ entries, baselineDir, context }));
   const outputs = {
     prefix: 'rust-test-impact-v3-' + group + '-',
     'baseline-dir': baselineDir,
@@ -174,22 +190,30 @@ function prepare(suites) {
     'impact-dir': impact,
     'coverage-dir': coverage,
     'artifact-suffix': basename(dir).slice('rust-test-suite-'.length),
-    coverage: String(suites.some(suite => suite.coverage)),
+    coverage: String(['full', 'merge'].includes(context.phase) && suites.some(suite => suite.coverage)),
   };
   appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + '=' + value + '\n').join(''));
 }
 
-function installCollector() {
+async function installCollector() {
+  const context = phaseContext(process.env, collector);
+  if (['shard', 'merge'].includes(context.phase)) {
+    appendFileSync(process.env.GITHUB_PATH, await installArchivedCollector(context) + '\n');
+    return;
+  }
   const toolRoot = join(process.env.RUNNER_TEMP, 'cargo-affected-install');
   invoke(['install', '--locked', '--git', collector.repository, '--rev', collector.revision, '--root', toolRoot, 'cargo-affected']);
   appendFileSync(process.env.GITHUB_PATH, join(toolRoot, 'bin') + '\n');
 }
 
 function runFull(suite, cwd, impactDir, stateDir) {
-  const log = join(impactDir, 'nextest.jsonl');
+  runLogged(collectArgs(suite, impactDir, stateDir), cwd, join(impactDir, 'nextest.jsonl'));
+}
+
+function runLogged(args, cwd, log) {
   const fd = openSync(log, 'w');
   try {
-    invoke(collectArgs(suite, impactDir, stateDir), {
+    invoke(args, {
       cwd,
       env: { ...process.env, NEXTEST_EXPERIMENTAL_LIBTEST_JSON: '1' },
       stdio: ['inherit', fd, 'inherit'],
@@ -213,26 +237,23 @@ function runFull(suite, cwd, impactDir, stateDir) {
 function generateCoverage(cwd, impactDir, coverageDir) {
   const info = JSON.parse(readFileSync(join(impactDir, 'build.json'), 'utf8'));
   if (realpathSync(info['workspace-root']) !== cwd) throw new Error('Coverage build belongs to a different workspace');
-  const meta = info['rust-build-meta'];
-  const target = meta['target-directory'];
-  const build = meta['build-directory'] ?? target;
-  if (!isAbsolute(target) || !isAbsolute(build)) throw new Error('Nextest returned non-absolute build paths');
-  // cargo-llvm-cov report reuses an indexed profile if there are no raw
-  // profiles to merge. The collector already consumed all those counters;
-  // refuse to overwrite it with a partial raw-profile merge.
-  if (readdirSync(target).some(name => name.endsWith('.profraw'))) throw new Error('Unmerged profiles would overwrite the aggregate');
-  const profile = join(target, basename(cwd) + '.profdata');
-  copyFileSync(join(impactDir, 'aggregate.profdata'), profile);
-  const options = {
-    cwd,
-    env: { ...process.env, CARGO_LLVM_COV_TARGET_DIR: target, CARGO_LLVM_COV_BUILD_DIR: build },
-  };
-  // Managed sccache remaps dependency sources to /build; they are not
-  // workspace sources and must not inflate totals or generate broken HTML.
-  const args = [...reportArgs(meta), '--ignore-filename-regex', '^/build/'];
-  invoke([...args, '--html', '--output-dir', coverageDir], options);
-  invoke([...args, '--lcov', '--output-path', join(coverageDir, 'lcov.info')], options);
-  invoke([...args, '--json', '--output-path', join(coverageDir, 'coverage.json')], options);
+  const sysroot = checkedOutput('rustc', ['--print', 'sysroot'], cwd);
+  const host = checkedOutput('rustc', ['-vV'], cwd).split(/\r?\n/).find(line => line.startsWith('host: '))?.slice(6);
+  if (!host) throw new Error('Rust compiler did not report host triple');
+  const llvm = join(sysroot, 'lib', 'rustlib', host, 'bin', 'llvm-cov' + (process.platform === 'win32' ? '.exe' : ''));
+  const root = realpathSync(checkedOutput('git', ['rev-parse', '--show-toplevel'], cwd));
+  const args = coverageArgs(info, cwd, root, join(impactDir, 'aggregate.profdata'));
+  function report(command, extra, output) {
+    const fd = output ? openSync(output, 'w') : null;
+    try {
+      const result = spawnSync(llvm, [command, ...args, ...extra], { cwd, stdio: ['ignore', fd ?? 'inherit', 'inherit'] });
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw new Error('LLVM coverage report failed: ' + result.status);
+    } finally { if (fd !== null) closeSync(fd); }
+  }
+  report('show', ['--format=html', '--output-dir=' + join(coverageDir, 'html')]);
+  report('export', ['--format=lcov'], join(coverageDir, 'lcov.info'));
+  report('export', ['--format=text'], join(coverageDir, 'coverage.json'));
 }
 
 function runNode(file, args, env = process.env) {
@@ -270,7 +291,54 @@ function checkCheckout(cwd, phase) {
   if (changes) throw new Error(phase + ' left a dirty checkout:\n' + changes);
 }
 
-function execute(plan) {
+async function executeArchive(plan) {
+  const { context: ctx } = plan;
+  mkdirSync(ctx.archiveRoot);
+  for (const { suite, cwd, stateDir } of plan.entries) {
+    checkCheckout(cwd, suite.name + ' archive preflight');
+    const dir = join(ctx.archiveRoot, suite.name);
+    mkdirSync(dir);
+    invoke(archiveArgs(suite, stateDir, join(dir, 'tests.tar.zst')), { cwd });
+    if (suite.doctests !== null) invoke(['test', '--doc', ...suite.doctests], { cwd });
+    checkCheckout(cwd, suite.name + ' archive');
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+  await publishArchive(plan, collector, join(process.env.RUNNER_TEMP, 'cargo-affected-install', 'bin', 'cargo-affected'));
+}
+
+function executeShard(plan) {
+  const { context: ctx } = plan;
+  restoreAssets(ctx);
+  mkdirSync(ctx.shardRoot);
+  let failed = false;
+  for (const { suite, cwd, stateDir } of plan.entries) {
+    const dir = join(ctx.shardRoot, suite.name);
+    mkdirSync(dir);
+    try {
+      checkCheckout(cwd, suite.name + ' shard preflight');
+      runLogged(shardArgs(suite, stateDir, join(ctx.archiveRoot, suite.name, 'tests.tar.zst'),
+        join(dir, 'bundle'), ctx.index, ctx.count), cwd, join(dir, 'nextest.jsonl'));
+      checkCheckout(cwd, suite.name + ' shard');
+    } catch (error) {
+      process.stderr.write(suite.name + ': ' + error.message + '\n');
+      failed = true;
+    } finally { rmSync(stateDir, { recursive: true, force: true }); }
+  }
+  if (failed) throw new Error('One or more authoritative test scopes failed');
+}
+
+function runMerge(suite, cwd, impactDir, stateDir, ctx) {
+  const dirs = shardDirectories(ctx).map(dir => join(dir, suite.name));
+  const log = join(impactDir, 'nextest.jsonl');
+  writeFileSync(log, dirs.map(dir => readFileSync(join(dir, 'nextest.jsonl'), 'utf8').trimEnd()).join('\n') + '\n');
+  invoke(mergeArgs(suite, stateDir, join(ctx.archiveRoot, suite.name, 'tests.tar.zst'),
+    impactDir, dirs.map(dir => join(dir, 'bundle'))), { cwd });
+}
+
+async function execute(plan) {
+  if (plan.context.phase === 'archive') return executeArchive(plan);
+  if (plan.context.phase === 'shard') return executeShard(plan);
+  if (plan.context.phase === 'merge') restoreAssets(plan.context);
   let failed = false;
   for (const { suite, cwd, stateDir, impactDir, coverageDir, baseline } of plan.entries) {
     summaryHeading(suite.name);
@@ -283,7 +351,8 @@ function execute(plan) {
         catch (error) { logWarning(suite.name + ': baseline restore: ' + error.message); }
       }
       checkCheckout(cwd, suite.name + ' preflight');
-      runFull(suite, cwd, impactDir, stateDir);
+      if (plan.context.phase === 'merge') runMerge(suite, cwd, impactDir, stateDir, plan.context);
+      else runFull(suite, cwd, impactDir, stateDir);
       full = true;
       checkCheckout(cwd, suite.name + ' collection');
       try { copyFileSync(join(stateDir, 'coverage.db'), baseline); }
@@ -320,7 +389,7 @@ function execute(plan) {
     rmSync(join(stateDir, 'build'), { recursive: true, force: true });
     rmSync(join(impactDir, 'aggregate.profdata'), { force: true });
     rmSync(join(impactDir, 'build.json'), { force: true });
-    if (suite.doctests !== null) {
+    if (plan.context.phase === 'full' && suite.doctests !== null) {
       try {
         invoke(['test', '--doc', ...suite.doctests], { cwd });
       } catch (error) {
@@ -359,10 +428,14 @@ function summarize(plan) {
   }
 }
 
-function main() {
+async function main() {
   const phase = process.argv[2];
   if (phase === 'install') return installCollector();
-  if (phase === 'prepare') return prepare(parseSuites(process.env.TEST_SUITES));
+  if (phase === 'prepare') {
+    const context = phaseContext(process.env, collector);
+    const source = context.manifest ? JSON.stringify(context.manifest.suites) : process.env.TEST_SUITES;
+    return prepare(parseSuites(source), context);
+  }
   const plan = JSON.parse(readFileSync(process.env.TEST_SUITE_PLAN, 'utf8'));
   switch (phase) {
     case 'execute': return execute(plan);
@@ -372,7 +445,7 @@ function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { main(); } catch (error) {
+  try { await main(); } catch (error) {
     process.stderr.write(error.message + '\n');
     process.exitCode = 1;
   }
