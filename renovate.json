@@ -2,19 +2,5 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>codeandsolder/ci-workflows:renovate-fleet"
-  ],
-  "packageRules": [
-    {
-      "description": "Update the YAML loader and parser together to preserve the shared parser event trait identity.",
-      "matchManagers": [
-        "cargo"
-      ],
-      "matchPackageNames": [
-        "saphyr",
-        "saphyr-parser"
-      ],
-      "groupName": "Saphyr YAML family",
-      "groupSlug": "saphyr-yaml-family"
-    }
   ]
 }
