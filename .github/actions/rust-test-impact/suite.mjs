@@ -11,7 +11,7 @@ export const nextestVersion = "0.9.152";
 
 export const collector = {
   repository: 'https://github.com/codeandsolder/cargo-affected.git',
-  revision: 'cf01318dc7d15e83b97cba52419569b7c24088f6',
+  revision: '4450d174cce09375a6144f3dd08acad10597967a',
 };
 
 const reserved = new Set([
