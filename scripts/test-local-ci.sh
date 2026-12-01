@@ -42,10 +42,14 @@ jobs:
   rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
     with:
-      prepare-command: exit 0
+      prepare-command: cat >/dev/null; exit 0
       command: |
         cargo test --locked
         cargo doc --locked --no-deps
+  rust-second:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
+    with:
+      command: echo second-native-job-executed
   quality:
     uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@$revision
   quarantine:
@@ -68,6 +72,7 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'test tests::answer ... ok'* ]]
     [[ $(<"$tmp/pass.log") == *'Generated '* ]]
+    [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
     if bash "$provider/scripts/local-ci.sh" "$base" main "$provider" "$provider" strict-rust >"$tmp/missing.log" 2>&1; then
         echo 'missing mandatory operation was accepted' >&2
         exit 1
