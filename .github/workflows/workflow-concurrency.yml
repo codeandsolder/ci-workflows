@@ -34,7 +34,7 @@ jobs:
             .github/actions/actionlint-policy
             policy-wasm/run.mjs
             languages/actionlint
-            languages/tools/install.sh
+            languages/tools
             policy-wasm/workspace.mjs
             policy-wasm/module.mjs
             policy-wasm/module.json

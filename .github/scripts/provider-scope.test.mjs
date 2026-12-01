@@ -103,3 +103,23 @@ test('manifest scopes have matching unconditional workflows and explicit termina
     assert.deepEqual(terminal.match(/needs: \[([^\]]+)\]/)[1].split(', '), jobs.filter(job => job !== 'terminal'));
   }
 });
+
+test('provider smoke selection includes shared runtime and policy dependencies', t => {
+  const { root, write, commit, base } = fixture(t);
+  const scopes = JSON.parse(readFileSync(new URL('../provider-validation-scopes.json', import.meta.url), 'utf8'));
+  const cases = [
+    ['.github/actions/native-packages/prepare.sh', ['sccache-smoke', 'rust-test-impact-smoke']],
+    ['.github/actions/rust-strict-suites/run.mjs', ['sccache-smoke', 'rust-test-impact-smoke', 'portable-policy']],
+    ['.github/actions/setup-sccache/action.yml', ['sccache-smoke', 'rust-test-impact-smoke', 'portable-policy', 'provider-checks']],
+    ['policy-wasm/module.wasm.gz', ['clone-regression-smoke', 'sccache-smoke', 'rust-test-impact-smoke']],
+    ['rust-toolchain.toml', ['source-quality-smoke', 'sccache-smoke', 'rust-test-impact-smoke', 'portable-policy']],
+    ['.github/workflows/workflow-concurrency.yml', ['portable-policy']],
+  ];
+  let previous = base;
+  for (const [path, names] of cases) {
+    write(path, 'changed\n');
+    const head = commit(path);
+    for (const name of names) assert.equal(selected(root, 'push', {before: previous}, scopes[name]), true, `${name}: ${path}`);
+    previous = head;
+  }
+});

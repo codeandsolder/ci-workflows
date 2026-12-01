@@ -11,7 +11,14 @@ assert.deepEqual(self.extends,[main]);
 assert.equal(fleet.automerge,true);
 assert.equal(fleet.automergeType,'pr');
 assert.equal(fleet.platformAutomerge,false);
-assert.equal(self.packageRules,undefined);
+assert.deepEqual(self.packageRules,[{
+ description:'Promote the strict policy checkout and Python action together; prevent reciprocal provider digest churn.',
+ matchManagers:['github-actions'],
+ matchPackageNames:['/^codeandsolder\\/rust-skills2(?:\\/|$)/'],
+ matchUpdateTypes:['digest','pinDigest'],
+ enabled:false
+}]);
+require('node:child_process').execFileSync(process.execPath,['scripts/promote-strict-policy.mjs'],{stdio:'inherit'});
 assert.equal(fleet.ignoreTests,false);
 assert.equal(trust.platformAutomerge,false);
 assert.equal(trust.ignoreTests,false);
