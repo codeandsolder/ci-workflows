@@ -44,6 +44,9 @@ build, and report subdirectory. The shared cache transports only databases;
 scope hashes include the immutable collector and Nextest pins, compiler,
 workspace, platform, Rust flags, and exact Cargo/Nextest arguments.
 Changing one scope's arguments does not invalidate the other scopes' data.
+Runner-local build paths depend only on the logical workspace and scope name,
+not the coverage database schema or collector pin, to preserve compiler-cache
+identities.
 Successful PR collections are reusable on the PR ref; default-branch
 collections seed future PRs. Incompatible or missing data is reported as
 not evaluable. No tests are skipped in shadow mode.

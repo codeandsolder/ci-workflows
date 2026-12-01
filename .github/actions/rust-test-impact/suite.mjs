@@ -145,6 +145,14 @@ function digest(value) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24);
 }
 
+// A runner-local state directory is scoped to the logical workspace and
+// suite name. The collector/version/flag-sensitive baseline key remains
+// separate: changing the reporter must not move all generated compiler
+// inputs to a new absolute path and invalidate the object cache.
+export function suiteStateDirectory(target, relativeWorkspace, name) {
+  return join(target, 'test-impact-state', digest([relativeWorkspace, name]));
+}
+
 function prepare(suites, context) {
   const root = realpathSync(process.env.GITHUB_WORKSPACE);
   const dir = mkdtempSync(join(process.env.RUNNER_TEMP, 'rust-test-suite-'));
@@ -170,7 +178,7 @@ function prepare(suites, context) {
   const baselineDir = join(target, 'test-impact-baselines', group);
   const entries = compiler.map(({ suite, cwd, version }) => {
     const scope = digest([identity, version, relative(root, cwd), suite.name, suite.cargo, suite.nextest, suite.continuous, suite['coverage-workspace-root']]);
-    const stateDir = join(target, 'test-impact-state', group, scope);
+    const stateDir = suiteStateDirectory(target, relative(root, cwd), suite.name);
     const impactDir = join(impact, suite.name);
     const coverageDir = join(coverage, suite.name);
     mkdirSync(impactDir);

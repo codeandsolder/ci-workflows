@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseSuites, collectArgs, coverageArgs, checkoutChanges } from './suite.mjs';
+import { parseSuites, collectArgs, coverageArgs, checkoutChanges, suiteStateDirectory } from './suite.mjs';
 
 test('one canonical argument list drives the full instrumented execution', () => {
   const [suite] = parseSuites(JSON.stringify([{
@@ -107,4 +107,14 @@ test('checkout integrity diagnostics find tracked and untracked changes from nes
     assert.match(changes, /\?\? default\.profraw/);
     assert.doesNotMatch(changes, /ignored/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('instrumented build paths use stable logical scope identity, not collector or baseline versions', () => {
+  const root = '/runner/target';
+  const unit = suiteStateDirectory(root, '', 'unit');
+  assert.match(unit, /test-impact-state[/\\][a-f0-9]{24}$/);
+  assert.equal(unit, suiteStateDirectory(root, '', 'unit'));
+  assert.notEqual(unit, suiteStateDirectory(root, 'nested', 'unit'));
+  assert.notEqual(unit, suiteStateDirectory(root, '', 'integration'));
+  assert.notEqual(unit, suiteStateDirectory(root, '', 'UNIT'));
 });
