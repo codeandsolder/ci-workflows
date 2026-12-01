@@ -52,6 +52,9 @@ jobs:
             .github/actions/setup-sccache
             .github/actions/finalize-sccache
             .github/actions/install-rust-toolchain
+            .github/actions/resolve-rust-toolchain
+            policy-wasm
+            rust-toolchain.toml
             languages/detect.mjs
             languages/run.mjs
             languages/tools
@@ -80,18 +83,26 @@ jobs:
         uses: codeandsolder/rust-skills2/.github/actions/python-strict@f833824d49ebddea3b90a4556468ee49f152cb32 # main
         with:
           ban-python-outside-ci: "false"
-      - name: Install stable Rust for WGSL
-        id: wgsl-rust
+      - name: Resolve quarantined compiler for WGSL
+        id: wgsl-compiler
         if: ${{ success() && steps.detect.outcome == 'success' && inputs.wgsl && steps.detect.outputs.has-wgsl == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel=$(node .shared-language-quality/languages/wgsl/compiler.mjs "$GITHUB_WORKSPACE")
+          printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"
+      - name: Install resolved Rust for WGSL
+        id: wgsl-rust
+        if: ${{ success() && steps.wgsl-compiler.outcome == 'success' }}
         uses: ./.shared-language-quality/.github/actions/install-rust-toolchain
         with:
-          toolchain: stable
+          toolchain: ${{ steps.wgsl-compiler.outputs.channel }}
       - name: Configure managed sccache for WGSL
         id: wgsl-cache
         if: ${{ success() && steps.wgsl-rust.outcome == 'success' }}
         uses: ./.shared-language-quality/.github/actions/setup-sccache
         with:
-          rust-toolchain: stable
+          rust-toolchain: ${{ steps.wgsl-compiler.outputs.channel }}
           rustflags: ""
           repository-path: .shared-language-quality
           cache-scope: shared-wgsl-quality
@@ -100,7 +111,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo +stable run --locked \
+          cargo "+${{ steps.wgsl-compiler.outputs.channel }}" run --locked \
             --manifest-path .shared-language-quality/languages/wgsl/Cargo.toml \
             --target-dir "$RUNNER_TEMP/wgsl-quality-target" -- \
             "$GITHUB_WORKSPACE" "$RUNNER_TEMP/shared-quality-languages.json"

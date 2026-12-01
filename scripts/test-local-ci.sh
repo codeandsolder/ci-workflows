@@ -45,6 +45,11 @@ pub const fn doubled(x: u32) -> u32 {
     x.wrapping_mul(2)
 }
 RS
+# Exercise the exact same Naga source validator as hosted source-quality.
+cat >"$repo/src/fixture.wgsl" <<'WGSL'
+@compute @workgroup_size(1)
+fn main() {}
+WGSL
 export CARGO_TARGET_DIR="$tmp/target"
 (cd "$repo"; cargo generate-lockfile --offline)
 (cd "$repo/tools/nested"; cargo generate-lockfile --offline)
