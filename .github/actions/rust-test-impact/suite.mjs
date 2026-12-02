@@ -12,7 +12,7 @@ export const nextestVersion = "0.9.152";
 
 export const collector = {
   repository: 'https://github.com/codeandsolder/cargo-affected.git',
-  revision: '6dd9b5196d3726500b410f37e8793dacea87d41d',
+  revision: '18fedf22175d79aee4a57b71498f873a96e08f01',
 };
 
 const reserved = new Set([
@@ -36,7 +36,7 @@ function argumentsArray(value, name) {
 function parseSuite(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('test-suite must be a JSON object');
   for (const key of Object.keys(config)) {
-    if (!['name', 'directory', 'cargo', 'nextest', 'doctests', 'coverage', 'continuous', 'coverage-workspace-root', 'timing-seed', 'affected'].includes(key)) throw new Error('Unknown test-suite key: ' + key);
+    if (!['name', 'directory', 'cargo', 'nextest', 'doctests', 'coverage', 'continuous', 'coverage-workspace-root', 'timing-seed', 'affected', 'prune-targets'].includes(key)) throw new Error('Unknown test-suite key: ' + key);
   }
   const name = config.name;
   if (typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name)) throw new Error('test-suite name must be a filesystem-safe identifier');
@@ -46,6 +46,9 @@ function parseSuite(config) {
   }
   const affected = config.affected ?? false;
   if (typeof affected !== 'boolean') throw new Error('test-suite affected must be boolean');
+  const pruneTargets = config['prune-targets'] ?? false;
+  if (typeof pruneTargets !== 'boolean') throw new Error('test-suite prune-targets must be boolean');
+  if (pruneTargets && !affected) throw new Error('test-suite prune-targets requires affected execution');
   const coverage = config.coverage ?? !affected;
   if (typeof coverage !== 'boolean') throw new Error('test-suite coverage must be boolean');
   if (affected && coverage) throw new Error('affected execution cannot report full-suite coverage');
@@ -71,6 +74,7 @@ function parseSuite(config) {
     doctests: config.doctests == null ? null : argumentsArray(config.doctests, 'doctests'),
     coverage,
     affected,
+    'prune-targets': pruneTargets,
     continuous,
   };
 }
@@ -104,6 +108,7 @@ export function collectArgs(suite, impactDir, stateDir) {
 export function affectedArgs(suite, impactDir, stateDir) {
   return [
     'affected', 'run', '--state-dir', stateDir,
+    ...(suite['prune-targets'] ? ['--prune-targets'] : []),
     ...(suite.continuous ? ['--continuous'] : []),
     '--report-json', join(impactDir, 'selection.json'), '--report-detail', 'full',
     '--', '--no-fail-fast', '--message-format', 'libtest-json-plus',

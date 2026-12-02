@@ -149,3 +149,19 @@ test('affected execution is explicit and refreshes missing or stale baselines', 
     assert.deepEqual(args.slice(args.indexOf('--') + 1), ['--no-fail-fast','--message-format','libtest-json-plus','--workspace','--locked']);
   } finally { rmSync(root, {recursive:true,force:true}); }
 });
+
+test('pre-build target pruning is independently opt-in and never affects collection', () => {
+  const [full, ordinary, pruned] = parseSuites(JSON.stringify([
+    {name:'full'}, {name:'ordinary', affected:true},
+    {name:'pruned', affected:true, 'prune-targets':true},
+  ]));
+  assert.equal(full['prune-targets'], false);
+  assert.equal(ordinary['prune-targets'], false);
+  assert.equal(pruned['prune-targets'], true);
+  const args = affectedArgs(pruned, '/impact', '/state');
+  assert.ok(args.indexOf('--prune-targets') < args.indexOf('--'));
+  assert.deepEqual(args.filter(arg => arg !== '--prune-targets'), affectedArgs(ordinary, '/impact', '/state'));
+  for (const suite of [full, ordinary, pruned]) assert.ok(!collectArgs(suite, '/impact', '/state').includes('--prune-targets'));
+  assert.throws(() => parseSuites('[{"name":"bad","prune-targets":true}]'), /requires affected/);
+  assert.throws(() => parseSuites('[{"name":"bad","affected":true,"prune-targets":"true"}]'), /must be boolean/);
+});
