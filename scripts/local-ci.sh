@@ -226,14 +226,43 @@ strict_scope_compile() {
     [[ -n "$plan" ]]
     STRICT_PLAN_DIR="$plan" strict_scope_phase compile
 }
+# Invoke the pinned shared test driver rather than a second test selection
+# implementation. Keep only the baseline DB and installed tools in the
+# repository's Git common directory; the campaign owns build lifetime.
+test_suite_job() {
+    local driver="$shared/.github/actions/rust-test-impact/suite.mjs" output paths binary plan path store directory status=0
+    store="$(git rev-parse --path-format=absolute --git-common-dir)/ci-workflows-test-impact"
+    mkdir -p "$store"
+    (
+        flock -x 9
+        bash "$shared/.github/actions/install-rust-toolchain/install.sh" "$RUSTUP_TOOLCHAIN" llvm-tools-preview "" false
+        output=$(mktemp "$scratch/test-suite-output.XXXXXXXX")
+        paths=$(mktemp "$scratch/test-suite-paths.XXXXXXXX")
+        GITHUB_OUTPUT="$output" TEST_SUITES="$1" TEST_PHASE=full node "$driver" prepare "$store/baselines"
+        plan=$(sed -n 's/^plan=//p' "$output")
+        [[ -f "$plan" ]] || fail "missing test-suite plan"
+        binary=$(bash "$shared/languages/tools/install.sh" cargo-nextest "$store/tools/nextest")
+        directory=$(dirname "$binary")
+        export PATH="$directory:$PATH"
+        GITHUB_PATH="$paths" TEST_PHASE=full node "$driver" install "$store/tools/collector"
+        while IFS= read -r path; do
+            [[ -d "$path" ]] || fail "invalid collector installation path"
+            export PATH="$path:$PATH"
+        done <"$paths"
+        TEST_SUITE_PLAN="$plan" node "$driver" execute || status=$?
+        TEST_SUITE_PLAN="$plan" node "$driver" summarize || echo "local CI: advisory coverage summary unavailable" >&2
+        return "$status"
+    ) 9>"$store/lock"
+}
+
 rust_job() {
-    local flags command prepare strict_output directories
+    local flags command prepare strict_output directories test_suites
     resolve_contract "$shared/.github/workflows/rust-sccache.yml"
     only_inputs prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server test-phase test-artifact-group test-shard-count test-shard-index test-archive-assets test-dependencies-succeeded
     require_input validation-tier routine
     require_input cache-execution native
     require_input checkout-submodules false
-    require_input test-suites ""
+    test_suites=$(input test-suites)
     # This local planner does not implement the artifact/matrix graph; never
     # silently accept an execution phase it cannot reproduce.
     require_input test-phase full
@@ -276,7 +305,7 @@ rust_job() {
     fi
     prepare=$(input prepare-command)
     command=$(input command)
-    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" ]] || fail "empty Rust validation operation"
+    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
     if [[ -n "$STRICT_SUITES" ]]; then
         strict_scope_dependencies
@@ -292,6 +321,7 @@ rust_job() {
         if [[ -n "$prepare" ]]; then strict_scope_phase preflight; fi
         strict_scope_compile
     fi
+    if [[ -n "$test_suites" ]]; then test_suite_job "$test_suites"; fi
     if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
 }
 while IFS= read -r entry; do
