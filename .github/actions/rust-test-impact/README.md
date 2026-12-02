@@ -79,6 +79,28 @@ revision in the maintained fork. Switch to an observed, reviewed upstream
 revision containing the unified collector before retiring the fork. Never
 deploy a floating branch or bypass managed sccache.
 
+## Optional affected execution and target pruning
+
+Set `"affected": true` on a named scope to use the retained coverage baseline
+for ordinary regression runs. A missing or 24-hour-expired baseline, release
+tag or manual workflow dispatch performs a complete instrumented collection.
+Affected execution cannot publish aggregate full-suite coverage. Doctests
+remain independent full gates.
+
+For scopes with many test binaries, additionally set `"prune-targets": true`:
+
+```json
+[{"name":"integration","affected":true,"prune-targets":true,"cargo":["--workspace","--locked"]}]
+```
+
+This forwards the collector's opt-in flag only to affected execution, never
+to full collection. Both options default to false. The baseline is shared
+with ordinary affected execution: target pruning changes how the same scope
+is discovered, not the coverage identity. The collector uses direct Rust
+source ownership plus coverage to select binaries before Nextest compilation.
+Missing target receipts or changed/unknown build inputs retain ordinary
+discovery. Keep full qualification for generated tests and external inputs.
+
 ## Compile once, distribute execution
 
 For long native Linux X64 test scopes, use the same provider revision for a
