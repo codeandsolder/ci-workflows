@@ -9,6 +9,12 @@ revision=$(git rev-parse HEAD)
 tmp=$(mktemp -d "${RUNNER_TEMP:-/tmp}/affected-selection.XXXXXXXX")
 log=
 trap 'rc=$?; if ((rc!=0)); then for log in "$tmp/"*.log; do [[ -f "$log" ]] && tail -70 "$log"; done; fi; rm -rf -- "$tmp"' EXIT
+mode=${2:-ordinary}
+case "$mode" in
+    ordinary) prune_config= ;;
+    prune) prune_config=',"prune-targets":true' ;;
+    *) echo "usage: $0 SKILLS_CHECKOUT [ordinary|prune]" >&2; exit 2 ;;
+esac
 repo="$tmp/repo"
 git init -q -b main "$repo"
 git -C "$repo" config user.name 'Provider fixture'
@@ -19,6 +25,12 @@ printf '[package]\nname="affected-fixture"\nversion="0.1.0"\nedition="2024"\n[wo
 printf '[toolchain]\nchannel="%s"\n' "$RUSTUP_TOOLCHAIN" >"$repo/rust-toolchain.toml"
 printf 'pub const fn alpha() -> u32 { 42 }\n' >"$repo/src/alpha.rs"
 printf 'pub const fn beta() -> u32 { 7 }\n' >"$repo/src/beta.rs"
+if [[ "$mode" == prune ]]; then
+    printf 'pub mod alpha;\npub mod beta;\n' >"$repo/src/lib.rs"
+    mkdir "$repo/tests"
+    printf '#[test]\nfn alpha_works() { assert_eq!(affected_fixture::alpha::alpha(), 42); }\n' >"$repo/tests/alpha_case.rs"
+    printf '#[test]\nfn beta_works() { assert_eq!(affected_fixture::beta::beta(), 7); }\n' >"$repo/tests/beta_case.rs"
+else
 cat >"$repo/src/lib.rs" <<'RS'
 pub mod alpha;
 pub mod beta;
@@ -36,6 +48,7 @@ mod tests {
     }
 }
 RS
+fi
 export CARGO_TARGET_DIR="$tmp/target" CARGO_BUILD_BUILD_DIR="$tmp/target"
 (cd "$repo"; cargo generate-lockfile --offline)
 git -C "$repo" add .
@@ -50,7 +63,7 @@ jobs:
   rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
     with:
-      test-suites: '[{"name":"affected","affected":true,"coverage-workspace-root":"/build","doctests":["--locked"]}]'
+      test-suites: '[{"name":"affected","affected":true$prune_config,"coverage-workspace-root":"/build","doctests":["--locked"]}]'
 YAML
 git -C "$repo" add .
 git -C "$repo" commit -qm bootstrap
@@ -69,6 +82,14 @@ rg -q 'Executing affected-test selection against retained baseline' "$tmp/affect
 rg -q '"selected":1' "$tmp/affected.log"
 rg -q '"skipped":1' "$tmp/affected.log"
 rg -q '"verified":true' "$tmp/affected.log"
+if [[ "$mode" == prune ]]; then
+    rg -q 'target pruning: discovering 2 of 3 binaries' "$tmp/affected.log"
+    [[ -n $(find "$tmp/target" -type f -name 'alpha_case-*.d' -print -quit) ]]
+    [[ -z $(find "$tmp/target" -type f -name 'beta_case-*.d' -print -quit) ]]
+    rg 'target pruning:' "$tmp/affected.log"
+else
+    if rg -q 'target pruning:' "$tmp/affected.log"; then exit 1; fi
+fi
 rg 'Affected-test result:|alpha_works|beta_works' "$tmp/affected.log"
-echo 'Actual shared local runner selected one of two tests across disposable build transactions.'
+echo "Actual shared local runner selected one of two tests across disposable build transactions ($mode)."
 
