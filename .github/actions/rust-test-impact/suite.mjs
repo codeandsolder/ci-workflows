@@ -36,7 +36,7 @@ function argumentsArray(value, name) {
 function parseSuite(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('test-suite must be a JSON object');
   for (const key of Object.keys(config)) {
-    if (!['name', 'directory', 'cargo', 'nextest', 'doctests', 'coverage', 'continuous', 'coverage-workspace-root', 'timing-seed'].includes(key)) throw new Error('Unknown test-suite key: ' + key);
+    if (!['name', 'directory', 'cargo', 'nextest', 'doctests', 'coverage', 'continuous', 'coverage-workspace-root', 'timing-seed', 'affected'].includes(key)) throw new Error('Unknown test-suite key: ' + key);
   }
   const name = config.name;
   if (typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name)) throw new Error('test-suite name must be a filesystem-safe identifier');
@@ -44,8 +44,11 @@ function parseSuite(config) {
   if (typeof directory !== 'string' || !directory || /[\r\n\0]/.test(directory) || isAbsolute(directory) || directory.split(/[\\/]/).includes('..')) {
     throw new Error('test-suite directory must be relative to the caller repository');
   }
-  const coverage = config.coverage ?? true;
+  const affected = config.affected ?? false;
+  if (typeof affected !== 'boolean') throw new Error('test-suite affected must be boolean');
+  const coverage = config.coverage ?? !affected;
   if (typeof coverage !== 'boolean') throw new Error('test-suite coverage must be boolean');
+  if (affected && coverage) throw new Error('affected execution cannot report full-suite coverage');
   const continuous = config.continuous ?? false;
   if (typeof continuous !== 'boolean') throw new Error('test-suite continuous must be boolean');
   const coverageRoot = config['coverage-workspace-root'] ?? null;
@@ -67,6 +70,7 @@ function parseSuite(config) {
     nextest: argumentsArray(config.nextest ?? [], 'nextest'),
     doctests: config.doctests == null ? null : argumentsArray(config.doctests, 'doctests'),
     coverage,
+    affected,
     continuous,
   };
 }
@@ -92,6 +96,31 @@ export function collectArgs(suite, impactDir, stateDir) {
     '--', '--no-fail-fast', '--message-format', 'libtest-json-plus',
     ...suite.cargo, ...suite.nextest,
   ];
+}
+
+// An affected scope uses ordinary Nextest executables and the last qualified
+// coverage baseline. A missing or expired baseline is collected in one full
+// execution, not a separate test run followed by collection.
+export function affectedArgs(suite, impactDir, stateDir) {
+  return [
+    'affected', 'run', '--state-dir', stateDir,
+    ...(suite.continuous ? ['--continuous'] : []),
+    '--report-json', join(impactDir, 'selection.json'), '--report-detail', 'full',
+    '--', '--no-fail-fast', '--message-format', 'libtest-json-plus',
+    ...suite.cargo, ...suite.nextest,
+  ];
+}
+
+export function useAffectedBaseline(suite, baseline, env = process.env, now = Date.now()) {
+  if (!suite.affected || !existsSync(baseline) ||
+      env.GITHUB_REF_TYPE === 'tag' || env.GITHUB_EVENT_NAME === 'workflow_dispatch') return false;
+  try {
+    const { collectedAt } = JSON.parse(readFileSync(baseline + '.json', 'utf8'));
+    return Number.isFinite(collectedAt) && collectedAt <= now &&
+      now - collectedAt < 24 * 60 * 60 * 1000;
+  } catch {
+    return false;
+  }
 }
 
 // Use the exact instrumented objects and producer source roots. No
@@ -161,7 +190,10 @@ export function suiteStateDirectory(target, relativeWorkspace, name) {
   return join(target, 'test-impact-state', digest([relativeWorkspace, name]));
 }
 
-function prepare(suites, context) {
+function prepare(suites, context, localBaselineRoot) {
+  if (context.phase !== 'full' && suites.some(suite => suite.affected)) {
+    throw new Error('Affected selection is only supported for ordinary test execution');
+  }
   const root = realpathSync(process.env.GITHUB_WORKSPACE);
   const dir = mkdtempSync(join(process.env.RUNNER_TEMP, 'rust-test-suite-'));
   const impact = join(dir, 'impact');
@@ -183,7 +215,7 @@ function prepare(suites, context) {
   const group = digest([identity, compiler.map(({ suite, cwd, version }) => [suite.name, relative(root, cwd), version]).sort()]);
   const target = process.env.CARGO_TARGET_DIR;
   if (!target || !isAbsolute(target)) throw new Error('Unified test suites require the provider runner-local Cargo target directory');
-  const baselineDir = join(target, 'test-impact-baselines', group);
+  const baselineDir = localBaselineRoot ? join(localBaselineRoot, group) : join(target, 'test-impact-baselines', group);
   const timingGroup = digest(timingScopeKey(
     compiler.map(({suite, cwd}) => ({suite, workspace: relative(root, cwd)})),
     [process.platform, process.arch, process.env.ImageOS ?? '', nextestVersion,
@@ -191,7 +223,7 @@ function prepare(suites, context) {
   ));
   const timingDir = join(target, 'test-impact-timings', timingGroup);
   const entries = compiler.map(({ suite, cwd, version }) => {
-    const scope = digest([identity, version, relative(root, cwd), suite.name, suite.cargo, suite.nextest, suite.continuous, suite['coverage-workspace-root']]);
+    const scope = digest([identity, version, relative(root, cwd), suite.name, suite.cargo, suite.nextest, suite.continuous, suite['coverage-workspace-root'], suite.affected]);
     const stateDir = suiteStateDirectory(target, relative(root, cwd), suite.name);
     const impactDir = join(impact, suite.name);
     const coverageDir = join(coverage, suite.name);
@@ -220,13 +252,13 @@ function prepare(suites, context) {
   appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + '=' + value + '\n').join(''));
 }
 
-async function installCollector() {
+async function installCollector(localToolRoot) {
   const context = phaseContext(process.env, collector);
   if (['shard', 'merge'].includes(context.phase)) {
     appendFileSync(process.env.GITHUB_PATH, await installArchivedCollector(context) + '\n');
     return;
   }
-  const toolRoot = join(process.env.RUNNER_TEMP, 'cargo-affected-install');
+  const toolRoot = localToolRoot ? join(localToolRoot, collector.revision) : join(process.env.RUNNER_TEMP, 'cargo-affected-install');
   invoke(['install', '--locked', '--git', collector.repository, '--rev', collector.revision, '--root', toolRoot, 'cargo-affected']);
   appendFileSync(process.env.GITHUB_PATH, join(toolRoot, 'bin') + '\n');
 }
@@ -372,19 +404,37 @@ async function execute(plan) {
     summaryHeading(suite.name);
     process.stdout.write('Executing test scope: ' + suite.name + '\n');
     let full = false;
+    const selective = plan.context.phase === 'full' && useAffectedBaseline(suite, baseline);
     try {
       mkdirSync(stateDir, { recursive: true });
       if (existsSync(baseline)) {
         try { copyFileSync(baseline, join(stateDir, 'coverage.db')); }
-        catch (error) { logWarning(suite.name + ': baseline restore: ' + error.message); }
+        catch (error) { if (selective) throw error; logWarning(suite.name + ': baseline restore: ' + error.message); }
       }
       checkCheckout(cwd, suite.name + ' preflight');
-      if (plan.context.phase === 'merge') runMerge(suite, cwd, impactDir, stateDir, plan.context);
-      else runFull(suite, cwd, impactDir, stateDir);
-      full = true;
-      checkCheckout(cwd, suite.name + ' collection');
-      try { copyFileSync(join(stateDir, 'coverage.db'), baseline); }
-      catch (error) { logWarning(suite.name + ': baseline save: ' + error.message); }
+      if (selective) {
+        process.stdout.write('Executing affected-test selection against retained baseline\n');
+        runLogged(affectedArgs(suite, impactDir, stateDir), cwd, join(impactDir, 'nextest.jsonl'));
+        const report = JSON.parse(readFileSync(join(impactDir, 'selection.json'), 'utf8'));
+        process.stdout.write('Affected-test result: ' + JSON.stringify({
+          cache: report.cache?.status, summary: report.selection?.summary,
+        }) + '\n');
+        // On a cache miss the collector ran the complete suite without
+        // coverage. Recollect on the next invocation rather than run it twice.
+        if (!report.cache?.status?.startsWith('hit-')) {
+          rmSync(baseline + '.json', { force: true });
+        }
+      } else {
+        if (plan.context.phase === 'merge') runMerge(suite, cwd, impactDir, stateDir, plan.context);
+        else runFull(suite, cwd, impactDir, stateDir);
+        full = true;
+        checkCheckout(cwd, suite.name + ' collection');
+        try {
+          copyFileSync(join(stateDir, 'coverage.db'), baseline);
+          if (suite.affected) writeFileSync(baseline + '.json', JSON.stringify({ collectedAt: Date.now() }) + '\n');
+        } catch (error) { logWarning(suite.name + ': baseline save: ' + error.message); }
+      }
+      checkCheckout(cwd, suite.name + ' execution');
       try {
         const records = extractTimings(readFileSync(join(impactDir, 'nextest.jsonl'), 'utf8'));
         if (records.length) writeFileSync(timing, JSON.stringify(records) + '\n');
@@ -398,7 +448,7 @@ async function execute(plan) {
       failed = true;
     }
     try {
-      runNode('./compare.mjs', [join(impactDir, 'selection.json'), join(impactDir, 'nextest.jsonl'), String(full), join(impactDir, 'comparison.json')]);
+      if (!selective) runNode('./compare.mjs', [join(impactDir, 'selection.json'), join(impactDir, 'nextest.jsonl'), String(full), join(impactDir, 'comparison.json')]);
     } catch (error) {
       logWarning(suite.name + ': ' + error.message);
     }
@@ -439,7 +489,8 @@ async function execute(plan) {
   // Do not accumulate obsolete argument hashes in the transported cache.
   const active = new Set(plan.entries.map(entry => basename(entry.baseline)));
   for (const file of readdirSync(plan.baselineDir)) {
-    if (file.endsWith('.db') && !active.has(file)) rmSync(join(plan.baselineDir, file));
+    if ((file.endsWith('.db') && !active.has(file)) ||
+        (file.endsWith('.db.json') && !active.has(file.slice(0, -5)))) rmSync(join(plan.baselineDir, file));
   }
 }
 
@@ -462,11 +513,11 @@ function summarize(plan) {
 
 async function main() {
   const phase = process.argv[2];
-  if (phase === 'install') return installCollector();
+  if (phase === 'install') return installCollector(process.argv[3]);
   if (phase === 'prepare') {
     const context = phaseContext(process.env, collector);
     const source = context.manifest ? JSON.stringify(context.manifest.suites) : process.env.TEST_SUITES;
-    return prepare(parseSuites(source), context);
+    return prepare(parseSuites(source), context, process.argv[3]);
   }
   const plan = JSON.parse(readFileSync(process.env.TEST_SUITE_PLAN, 'utf8'));
   switch (phase) {

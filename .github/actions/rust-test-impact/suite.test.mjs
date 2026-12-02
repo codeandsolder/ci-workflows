@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseSuites, collectArgs, coverageArgs, checkoutChanges, suiteStateDirectory } from './suite.mjs';
+import { parseSuites, collectArgs, affectedArgs, useAffectedBaseline, coverageArgs, checkoutChanges, suiteStateDirectory } from './suite.mjs';
 
 test('one canonical argument list drives the full instrumented execution', () => {
   const [suite] = parseSuites(JSON.stringify([{
@@ -125,4 +125,27 @@ test('timing seeds are optional workspace-relative paths', () => {
   for (const value of ['../other.json','/tmp/timings.json','']) {
     assert.throws(()=>parseSuites(JSON.stringify([{name:'unit','timing-seed':value}])));
   }
+});
+
+test('affected execution is explicit and refreshes missing or stale baselines', () => {
+  const [suite] = parseSuites('[{"name":"selected","affected":true}]');
+  assert.equal(suite.affected, true);
+  assert.equal(suite.coverage, false);
+  assert.throws(() => parseSuites('[{"name":"selected","affected":true,"coverage":true}]'));
+  const root = mkdtempSync(join(tmpdir(), 'affected-baseline-'));
+  try {
+    const db = join(root, 'coverage.db');
+    const now = 1760000000000;
+    assert.equal(useAffectedBaseline(suite, db, {}, now), false);
+    writeFileSync(db, 'fixture');
+    writeFileSync(db + '.json', JSON.stringify({collectedAt: now - 1}));
+    assert.equal(useAffectedBaseline(suite, db, {}, now), true);
+    assert.equal(useAffectedBaseline(suite, db, {GITHUB_REF_TYPE:'tag'}, now), false);
+    assert.equal(useAffectedBaseline(suite, db, {GITHUB_EVENT_NAME:'workflow_dispatch'}, now), false);
+    assert.equal(useAffectedBaseline(suite, db, {}, now + 86400000), false);
+    const args = affectedArgs(suite, '/impact', '/state');
+    assert.deepEqual(args.slice(0, 4), ['affected','run','--state-dir','/state']);
+    assert.ok(!args.includes('--aggregate-profile'));
+    assert.deepEqual(args.slice(args.indexOf('--') + 1), ['--no-fail-fast','--message-format','libtest-json-plus','--workspace','--locked']);
+  } finally { rmSync(root, {recursive:true,force:true}); }
 });
