@@ -154,5 +154,29 @@ YAML
         exit 1
     fi
     [[ $(<"$tmp/dirty.log") == *'requires a clean committed candidate'* ]]
+    [[ $(<"$tmp/dirty.log") == *' M README.md'* ]]
+    git restore README.md
+    # A job can leave artifacts after all its own checks pass. The adapter
+    # must identify the paths and withhold the verified native context.
+    cat >.github/workflows/unconventional.yaml <<YAML
+name: Dirty native job
+on:
+  push:
+    branches: [main]
+jobs:
+  rust:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
+    with:
+      command: printf 'artifact' > 'unexpected artifact.log'
+YAML
+    git add .github/workflows/unconventional.yaml
+    git commit -qm dirty-job
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/dirty-job.json" rust-sccache >"$tmp/dirty-job.log" 2>&1; then
+        echo 'job that produced an untracked artifact was accepted' >&2
+        exit 1
+    fi
+    [[ $(<"$tmp/dirty-job.log") == *'requires a clean committed candidate'* ]]
+    [[ $(<"$tmp/dirty-job.log") == *'unexpected artifact.log'* ]]
+    test ! -e "$tmp/dirty-job.json"
 )
 echo 'Local CI host adapter smoke passed'

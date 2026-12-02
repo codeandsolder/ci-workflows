@@ -25,7 +25,10 @@ head=$(git rev-parse HEAD)
 clean_candidate() {
     local status
     status=$(git status --porcelain --untracked-files=all) || return
-    [[ -z "$status" ]] || { echo "local CI requires a clean committed candidate" >&2; exit 2; }
+    if [[ -n "$status" ]]; then
+        printf 'local CI requires a clean committed candidate\n%s\n' "$status" >&2
+        exit 2
+    fi
     [[ "$(git rev-parse HEAD)" == "$head" ]]
 }
 clean_candidate
