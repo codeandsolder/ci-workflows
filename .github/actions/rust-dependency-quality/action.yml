@@ -54,7 +54,7 @@ runs:
     - name: Install pinned Rust dependency scanners
       id: tools
       if: inputs.mode != 'finish'
-      uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
       continue-on-error: true
       with:
         tool: cargo-deny@0.20.2,cargo-machete@0.10.1
