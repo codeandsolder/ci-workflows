@@ -30,15 +30,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: node --test scripts/nightly-toolchain.test.mjs .github/actions/merge-gate/evaluate.test.mjs .github/scripts/provider-scope.test.mjs
       - run: node scripts/promote-strict-policy.mjs
+      - name: Test provider policies and language runners
+        run: >-
+          node --test
+          scripts/nightly-toolchain.test.mjs
+          .github/actions/merge-gate/evaluate.test.mjs
+          .github/scripts/provider-scope.test.mjs
+          languages/detect.test.mjs languages/run.test.mjs languages/wgsl/compiler.test.mjs
+          .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
       - run: bash .github/actions/install-rust-toolchain/test.sh
-      - name: Install native package regression prerequisites
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ripgrep
       - run: bash .github/actions/native-packages/test.sh
-      - run: node --test languages/detect.test.mjs languages/run.test.mjs .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
+      - uses: ./.github/actions/resolve-rust-toolchain
+      - name: Enforce Rust CI sccache rules on provider workflows
+        uses: ./.github/actions/rust-ci-sccache-policy
+      - name: Verify the checked-out workflow cancellation policy
+        uses: ./.github/actions/workflow-concurrency-policy
+      - name: Validate workflow structure and expressions
+        uses: ./.github/actions/actionlint-policy
       - name: Exercise independent Naga crate inside a caller Cargo workspace
         shell: bash
         run: |
@@ -52,13 +61,6 @@ jobs:
             > "$RUNNER_TEMP/nested-wgsl-metadata.json"
           node -e 'const assert = require("node:assert/strict"); const metadata = require(process.argv[1]); assert.equal(metadata.packages.length, 1); assert.equal(metadata.packages[0].name, "shared-ci-wgsl-quality"); assert.equal(metadata.workspace_root, metadata.packages[0].manifest_path.replace(/\/Cargo.toml$/, ""));' \
             "$RUNNER_TEMP/nested-wgsl-metadata.json"
-      - uses: ./.github/actions/resolve-rust-toolchain
-      - name: Enforce Rust CI sccache rules on provider workflows
-        uses: ./.github/actions/rust-ci-sccache-policy
-      - name: Verify the checked-out workflow cancellation policy
-        uses: ./.github/actions/workflow-concurrency-policy
-      - name: Validate workflow structure and expressions
-        uses: ./.github/actions/actionlint-policy
 
   terminal:
     name: Provider workflow checks merge gate

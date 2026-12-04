@@ -41,7 +41,6 @@ jobs:
         with:
           toolchain: ${{ steps.compiler.outputs.channel }}
           targets: wasm32-wasip1
-          components: clippy,rustfmt
           select: "true"
       - name: Setup mandatory sccache
         uses: ./.github/actions/setup-sccache
@@ -53,22 +52,27 @@ jobs:
         run: |
           cargo test --manifest-path policy-wasm/Cargo.toml --locked --target-dir "$RUNNER_TEMP/ci-policy"
           node policy-wasm/build.mjs "$RUNNER_TEMP/ci-policy"
+      - name: Verify the build against the checked-in policy bundle
+        id: bundle
+        run: node policy-wasm/package.mjs verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
+      - name: Exercise the raw compiler output
+        run: node policy-wasm/run.mjs "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
+      - name: Test policy fixtures against a distinct compiler build
+        if: steps.bundle.outputs.identical != 'true'
+        run: bash scripts/test-policy-wasm.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm"
+      - name: Test host bridge and bundled policy
+        shell: bash
+        run: |
+          node --test policy-wasm/workspace.test.mjs
+          bash scripts/test-policy-wasm.sh policy-wasm/module.json
+          node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
+          node policy-wasm/run.mjs policy-wasm/module.json concurrency .
+          bash scripts/test-local-ci.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ci-policy-wasm
           path: ${{ runner.temp }}/ci-policy/wasm32-wasip1/release/ci-policy.wasm
           if-no-files-found: error
-      - name: Test host bridge, freshly built and bundled policy
-        shell: bash
-        run: |
-          node --test policy-wasm/workspace.test.mjs
-          bash scripts/test-policy-wasm.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm"
-          node policy-wasm/run.mjs "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
-          node policy-wasm/package.mjs verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
-          bash scripts/test-policy-wasm.sh policy-wasm/module.json
-          node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
-          node policy-wasm/run.mjs policy-wasm/module.json concurrency .
-          bash scripts/test-local-ci.sh
       - name: Verify the actual sparse caller checkout
         shell: bash
         run: |
