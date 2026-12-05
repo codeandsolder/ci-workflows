@@ -70,6 +70,15 @@ export function parsePlainSuites(source, root) {
 
 export function runPlainSuites(source, root, spawn = spawnSync, env = process.env) {
   if (!env.RUSTC_WRAPPER) throw new Error('mandatory managed sccache required');
+  if (!env.CARGO_TARGET_DIR || !isAbsolute(env.CARGO_TARGET_DIR)) {
+    throw new Error('absolute job-owned Cargo target directory required');
+  }
+  // Managed Cargo can otherwise assign a disposable intermediate lease to
+  // nextest's internal cargo invocation. Its binaries disappear before the
+  // separate metadata-driven execution begins. Preserve the explicit build
+  // directory across the entire scope, just as the local validator does.
+  env = { ...env, CARGO_BUILD_BUILD_DIR: env.CARGO_BUILD_BUILD_DIR || env.CARGO_TARGET_DIR };
+  if (!isAbsolute(env.CARGO_BUILD_BUILD_DIR)) throw new Error('absolute Cargo build directory required');
   const scopes = parsePlainSuites(source, root);
   const runner = resolve(dirname(fileURLToPath(import.meta.url)), 'run-plain-test-suite.sh');
   const managed = !existsSync('/run/sccache-runtime-session') &&
