@@ -12,6 +12,7 @@ shift "$doc_count"
 cargo_args=("$@")
 : "${RUSTC_WRAPPER:?mandatory managed sccache required}"
 : "${CARGO_TARGET_DIR:?isolated Cargo target directory required}"
+export CARGO_BUILD_WARNINGS=deny
 mkdir -p "$CARGO_TARGET_DIR"
 metadata=$(mktemp "$CARGO_TARGET_DIR/.nextest-binaries.XXXXXXXX")
 trap 'rm -f -- "$metadata"' EXIT

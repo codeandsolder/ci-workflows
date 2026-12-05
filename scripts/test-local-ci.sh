@@ -36,7 +36,7 @@ mod tests {
         assert_eq!(super::answer(), 42);
     }
     #[test]
-    #[ignore]
+    #[ignore = "fixture exercises explicit native-reference selection"]
     fn native_reference() {
         assert_eq!(super::answer(), 42);
     }
