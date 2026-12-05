@@ -116,3 +116,21 @@ late preflight just as in hosted CI. Native explicit dependency-directory jobs
 also use the same mandatory scanner. The local adapter executes dependency scans
 serially; hosted CI may overlap them. Older provider revisions lacking the
 explicit checkout interface are rejected for integrated strict scopes.
+
+## Terminal merge gate and native prerequisites
+
+A pinned `merge-gate.yml` invocation with the canonical `always()`
+condition and native `toJSON(needs)` input participates in the local
+dependency graph. The scheduler only executes it after every direct
+dependency has succeeded, and the pinned merge-gate implementation checks
+the complete expected-results contract. Unsupported dynamic expressions and
+unavailable dependencies fail closed; this is not a general evaluator of
+GitHub job-output expressions. A successful local transaction requires
+every planned operation to pass.
+
+Native Linux x86-64 hosts can execute the Ubuntu 24.04 and 26.04 Rust
+workflow contracts, with explicitly requested Rust components verified
+against the installed pinned toolchain. Other runner contracts remain
+unsupported. Host prerequisites must already be installed. The managed
+compiler wrapper is also exposed as SCCACHE_BIN for caller C/C++ parity
+commands; no independent cache or daemon is launched.

@@ -304,12 +304,14 @@ rust_job() {
     require_input test-shard-index 0
     require_input test-archive-assets '[]'
     require_input test-dependencies-succeeded false
-    require_input rust-components ""
     require_input rust-targets ""
     require_input uv-version ""
     require_input node-version ""
     require_input isolate-public-sccache-server false
-    require_input runner ubuntu-24.04
+    case "$(input runner)" in
+        ubuntu-24.04|ubuntu-26.04) [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail "native Linux x86_64 host required" ;;
+        *) fail "unsupported native runner: $(input runner)" ;;
+    esac
     local STRICT_SUITES STRICT_TOOLCHAIN
     STRICT_SUITES=$(input strict-suites)
     STRICT_TOOLCHAIN=$RUSTUP_TOOLCHAIN
@@ -318,6 +320,25 @@ rust_job() {
     if [[ -n "$STRICT_SUITES" && -n "$directories" ]]; then fail "strict suites already derive dependency directories"; fi
     if [[ -n "$STRICT_SUITES" ]]; then strict_scope_prepare; fi
     compiler "$(input rust-toolchain)"
+    local component installed requested_components host canonical
+    local -a component_list
+    requested_components=$(input rust-components)
+    IFS=', ' read -r -a component_list <<<"$requested_components"
+    if (("${#component_list[@]}")); then
+        installed=$(rustup component list --toolchain "$RUSTUP_TOOLCHAIN" --installed)
+        host=$(rustc +"$RUSTUP_TOOLCHAIN" -vV | sed -n 's/^host: //p')
+        [[ -n "$host" ]] || fail "unknown Rust compiler host"
+        for component in "${component_list[@]}"; do
+            [[ "$component" =~ ^[a-zA-Z0-9_-]+$ ]] || fail "invalid Rust component: $component"
+            canonical=${component%-preview}
+            if ! awk -v canonical="$canonical" -v component="$component" -v host="$host" '$0 == canonical || $0 == canonical "-" host || $0 == component || $0 == component "-" host { found=1 } END { exit !found }' <<<"$installed"; then
+                fail "requested Rust component not installed: $component"
+            fi
+        done
+    fi
+    # Hosted setup-sccache exposes both aliases to caller commands. Use
+    # the existing managed compiler wrapper for C/C++ parity tools too.
+    export SCCACHE_BIN="$RUSTC_WRAPPER"
     flags=$(effective_rustflags "$(input rustflags)")
     # Require one unambiguous routine native compiler configuration.
     if [[ -n "$native_context" ]]; then
@@ -402,6 +423,11 @@ local_ci_run_job() {
             metadata_dependencies "$(input working-directories)"
             ;;
         rust-sccache) rust_job ;;
+        merge-gate)
+            resolve_contract "$shared/.github/workflows/merge-gate.yml"
+            only_inputs needs-json expected-results
+            NEEDS_JSON="$(input needs-json)" EXPECTED_RESULTS="$(input expected-results)" node "$shared/.github/actions/merge-gate/run.mjs"
+            ;;
         *) fail "unsupported invocation: $kind" ;;
     esac
 }
