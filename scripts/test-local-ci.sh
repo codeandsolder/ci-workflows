@@ -40,7 +40,6 @@ mod tests {
     fn native_reference() {
         assert_eq!(super::answer(), 42);
     }
-
 }
 RS
 printf '[package]\nname = "local-ci-nested"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n[workspace]\n' >"$repo/tools/nested/Cargo.toml"
