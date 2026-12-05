@@ -85,8 +85,17 @@ jobs:
   rust-second:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
     with:
+      runner: ubuntu-26.04
+      rust-components: "clippy rustfmt"
       dependency-directories: '["."]'
-      command: echo second-native-job-executed
+      command: test "\$SCCACHE_BIN" = "\$RUSTC_WRAPPER"; echo second-native-job-executed
+  gate:
+    if: \${{ always() }}
+    needs: [rust, rust-second]
+    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@$revision
+    with:
+      needs-json: \${{ toJSON(needs) }}
+      expected-results: '[["rust","success"],["rust-second","success"]]'
   quality:
     uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@$revision
   quarantine:
@@ -105,7 +114,7 @@ git -C "$repo" add .
 git -C "$repo" commit -qm candidate
 (
     cd "$repo"
-    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/context.json" source-quality quarantine rust-sccache >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
+    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/context.json" source-quality quarantine rust-sccache merge-gate >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::native_reference'* ]]
@@ -114,6 +123,7 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'Timing: native test ignored '* ]]
     [[ $(<"$tmp/pass.log") == *'Generated '* ]]
     [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
+    [[ $(<"$tmp/pass.log") == *'Merge gate: all 2 dependency results match'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: nested'* ]]
     [[ $(<"$tmp/pass.log") == *'Workspace: `tools/nested`'* ]]

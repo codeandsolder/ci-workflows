@@ -29,6 +29,7 @@ enum Kind {
     StrictRust,
     RustSccache,
     RustDependencyGate,
+    MergeGate,
 }
 
 impl Kind {
@@ -44,6 +45,7 @@ impl Kind {
             ("codeandsolder/ci-workflows", "workflow-concurrency.yml") => Self::WorkflowConcurrency,
             ("codeandsolder/ci-workflows", "rust-sccache.yml") => Self::RustSccache,
             ("codeandsolder/ci-workflows", "rust-dependency-gate.yml") => Self::RustDependencyGate,
+            ("codeandsolder/ci-workflows", "merge-gate.yml") => Self::MergeGate,
             ("codeandsolder/rust-skills2", "strict-rust.yml") => Self::StrictRust,
             _ => return None,
         };
@@ -255,6 +257,56 @@ fn inline_quarantine<'a, 'b>(
     Ok(revision)
 }
 
+// The terminal gate only consumes the scheduler's completed dependency
+// outcomes. The local scheduler stops on any failed dependency, so every
+// dependency admitted to this operation has succeeded. The pinned gate
+// implementation still validates the full expected-results contract.
+fn merge_gate_options(job: &Node<'_>) -> Result<BTreeMap<String, String>, String> {
+    if !matches!(
+        field(job, "if").map(str::trim),
+        Some("always()" | "${{ always() }}")
+    ) {
+        return Err("merge gate requires canonical always() condition".into());
+    }
+    let inputs = get(job, "with").ok_or("missing merge gate inputs")?;
+    if mapping(inputs)?.len() != 2
+        || field(inputs, "needs-json").map(str::trim) != Some("${{ toJSON(needs) }}")
+    {
+        return Err("merge gate requires native needs JSON".into());
+    }
+    let expected = field(inputs, "expected-results").ok_or("missing merge gate expectations")?;
+    if expected.contains("${{") {
+        return Err("dynamic merge gate expectations are unsupported".into());
+    }
+    let node = get(job, "needs").ok_or("merge gate requires dependencies")?;
+    let names = match node.as_vec() {
+        Some(nodes) => nodes.iter().map(key).collect::<Result<Vec<_>, _>>()?,
+        None => vec![key(node)?],
+    };
+    let mut needs = BTreeMap::new();
+    for name in names {
+        if needs
+            .insert(
+                name,
+                serde_json::json!({"result": "success", "outputs": {}}),
+            )
+            .is_some()
+        {
+            return Err("duplicate merge gate dependency".into());
+        }
+    }
+    if needs.is_empty() {
+        return Err("merge gate requires dependencies".into());
+    }
+    Ok(BTreeMap::from([
+        (
+            "needs-json".into(),
+            serde_json::to_string(&needs).map_err(|error| error.to_string())?,
+        ),
+        ("expected-results".into(), expected.into()),
+    ]))
+}
+
 fn invocation(
     path: &str,
     name: &str,
@@ -271,7 +323,12 @@ fn invocation(
     let (kind, repository, revision, options) = if let Some(uses) = field(job, "uses") {
         let (kind, repo, revision) = Kind::from_uses(uses)
             .ok_or_else(|| format!("unsupported or mutable reusable workflow {uses}"))?;
-        (kind, repo, revision, options(get(job, "with"))?)
+        let inputs = if kind == Kind::MergeGate {
+            merge_gate_options(job)?
+        } else {
+            options(get(job, "with"))?
+        };
+        (kind, repo, revision, inputs)
     } else {
         (
             Kind::Quarantine,
@@ -329,7 +386,11 @@ fn plan(request: Request) -> Result<Plan, String> {
         for (name, job) in entries {
             let name = key(name)?;
             let id = format!("{path}:{name}");
-            if let Some(value) = get(job, "if")
+            let merge_gate = field(job, "uses")
+                .and_then(Kind::from_uses)
+                .is_some_and(|(kind, _, _)| kind == Kind::MergeGate);
+            if !merge_gate
+                && let Some(value) = get(job, "if")
                 && !condition(key(value)?, &context).map_err(|error| format!("{id}: {error}"))?
             {
                 skipped.insert(id, "job condition false for branch push".into());
