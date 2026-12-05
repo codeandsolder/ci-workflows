@@ -180,6 +180,29 @@ selection, doctests, continuous profiling and compile-once sharded execution.
 The provider smoke verifies real merged reports from independent execution
 runners and nested workspaces.
 
+## Uninstrumented full test suites
+
+Use `plain-test-suites` for routine native Linux x64 callers that require
+full tests without affected-test or profiling instrumentation. Each scope
+compiles its exact Cargo selection once, executes ordinary tests in
+parallel with Nextest, and optionally runs an explicit ignored-test
+filter against the same binary metadata. Doctests are a separate Cargo
+scope because Nextest cannot execute them.
+
+~~~yaml
+with:
+  plain-test-suites: |
+    [{"name":"native","cargo":["--workspace","--locked"],"ignored-filter":"binary(=native_reference)","doctests":["--workspace","--locked"]}]
+~~~
+
+The local host adapter schedules the verified dependency DAG using at most
+two compiler lanes sharing the configured aggregate Cargo job budget,
+plus up to three independent source/metadata lanes. A native job keeps
+the transaction's target; independent strict jobs use separate temporary
+targets. Native jobs sharing the target remain serialized, and publication
+requires successful evidence for every planned job. Each job and native
+test stage emits elapsed-time measurements.
+
 ## Enforced PR workflow supersession policy
 
 GitHub does **not** inherit workflow-level concurrency from a reusable workflow.
