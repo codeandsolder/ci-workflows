@@ -331,7 +331,7 @@ rust_job() {
         for component in "${component_list[@]}"; do
             [[ "$component" =~ ^[a-zA-Z0-9_-]+$ ]] || fail "invalid Rust component: $component"
             canonical=${component%-preview}
-            if ! rg -Fxq -e "$canonical" -e "$canonical-$host" -e "$component" -e "$component-$host" <<<"$installed"; then
+            if ! awk -v canonical="$canonical" -v component="$component" -v host="$host" '$0 == canonical || $0 == canonical "-" host || $0 == component || $0 == component "-" host { found=1 } END { exit !found }' <<<"$installed"; then
                 fail "requested Rust component not installed: $component"
             fi
         done
