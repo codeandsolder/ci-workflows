@@ -68,6 +68,8 @@ jobs:
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
           node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           node policy-wasm/run.mjs policy-wasm/module.json concurrency .
+          node --test scripts/plain-test-suites.test.mjs
+          bash scripts/test-local-ci-schedule.sh
           bash scripts/test-local-ci.sh
       - name: Verify the actual sparse caller checkout
         shell: bash

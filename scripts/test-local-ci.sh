@@ -35,6 +35,12 @@ mod tests {
     fn answer() {
         assert_eq!(super::answer(), 42);
     }
+    #[test]
+    #[ignore]
+    fn native_reference() {
+        assert_eq!(super::answer(), 42);
+    }
+
 }
 RS
 printf '[package]\nname = "local-ci-nested"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n[workspace]\n' >"$repo/tools/nested/Cargo.toml"
@@ -75,9 +81,8 @@ jobs:
     with:
       strict-suites: '[{"name":"root"},{"name":"root-lib","cargo":["--locked","--lib"]},{"name":"nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
       prepare-command: cat >/dev/null; exit 0
-      command: |
-        cargo test --locked
-        cargo doc --locked --no-deps
+      plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"ignored-filter":"test(=tests::native_reference)"}]'
+      command: cargo doc --locked --no-deps
   rust-second:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
     with:
@@ -103,7 +108,11 @@ git -C "$repo" commit -qm candidate
     cd "$repo"
     bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/context.json" source-quality quarantine rust-sccache >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
-    [[ $(<"$tmp/pass.log") == *'test tests::answer ... ok'* ]]
+    [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
+    [[ $(<"$tmp/pass.log") == *'tests::native_reference'* ]]
+    [[ $(<"$tmp/pass.log") == *'Timing: native test compile '* ]]
+    [[ $(<"$tmp/pass.log") == *'Timing: native test ordinary '* ]]
+    [[ $(<"$tmp/pass.log") == *'Timing: native test ignored '* ]]
     [[ $(<"$tmp/pass.log") == *'Generated '* ]]
     [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
