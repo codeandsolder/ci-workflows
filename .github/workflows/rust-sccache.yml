@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ""
+      native-action-manifest:
+        description: Explicit reproducible native command declaration, relative to the checkout; empty runs no command action
+        required: false
+        type: string
+        default: ""
       reference-input-cache-glob:
         description: Repository-relative glob for immutable verified non-compiler input manifests; empty disables hosted input caching
         required: false
@@ -579,6 +584,14 @@ jobs:
         env:
           PLAIN_TEST_SUITES: ${{ inputs.plain-test-suites }}
         run: node .ci-workflows/scripts/plain-test-suites.mjs "$PLAIN_TEST_SUITES"
+
+      - name: Run declared reproducible native action
+        if: inputs.native-action-manifest != ''
+        shell: bash
+        env:
+          NATIVE_ACTION_MANIFEST: ${{ inputs.native-action-manifest }}
+          NATIVE_ACTION_EXECUTION: ${{ inputs.cache-execution }}
+        run: bash .ci-workflows/scripts/native-command-action.sh "$NATIVE_ACTION_MANIFEST" "$NATIVE_ACTION_EXECUTION"
 
       - name: Run additional caller validation
         if: inputs.command != ''
