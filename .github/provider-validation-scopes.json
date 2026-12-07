@@ -63,7 +63,8 @@
     "rust-toolchain.toml",
     "scripts/nightly-toolchain*.mjs",
     "scripts/promote-strict-policy.mjs",
-    ".github/scripts/changed-validation*.mjs"
+    ".github/scripts/changed-validation*.mjs",
+    "scripts/promote-provider-ci*.mjs"
   ],
   "renovate-policy-check": [
     "renovate.json",
@@ -92,10 +93,15 @@
     ".github/actions/workflow-concurrency-policy/**",
     ".github/workflows/rust-sccache.yml",
     "languages/tools/**",
-    "policy-wasm/**",
     "rust-toolchain.toml",
     "smoke-cache/**",
-    ".github/scripts/changed-validation*.mjs"
+    ".github/scripts/changed-validation*.mjs",
+    "policy-wasm/run.mjs",
+    "policy-wasm/module.mjs",
+    "policy-wasm/workspace.mjs",
+    "policy-wasm/src/toolchain.rs",
+    "policy-wasm/src/cache.rs",
+    "policy-wasm/src/quarantine.rs"
   ],
   "sccache-smoke": [
     ".github/actions/cargo-release-quarantine/**",
@@ -114,20 +120,17 @@
     ".github/scripts/test-public-cache-key.cjs",
     ".github/workflows/rust-sccache.yml",
     "languages/tools/**",
-    "policy-wasm/**",
     "rust-toolchain.toml",
     "smoke-cache/**",
-    ".github/scripts/changed-validation*.mjs"
+    ".github/scripts/changed-validation*.mjs",
+    "policy-wasm/run.mjs",
+    "policy-wasm/module.mjs",
+    "policy-wasm/workspace.mjs",
+    "policy-wasm/src/toolchain.rs",
+    "policy-wasm/src/cache.rs",
+    "policy-wasm/src/quarantine.rs"
   ],
   "source-quality-smoke": [
-    "**/*.java",
-    ".github/actions/**/*.bash",
-    ".github/actions/**/*.cjs",
-    ".github/actions/**/*.js",
-    ".github/actions/**/*.mjs",
-    ".github/actions/**/*.sh",
-    ".github/actions/**/*.ts",
-    ".github/actions/**/*.wgsl",
     ".github/actions/detect-languages/**",
     ".github/actions/finalize-sccache/**",
     ".github/actions/install-rust-toolchain/**",
@@ -137,9 +140,7 @@
     ".github/actions/shell-quality/**",
     ".github/workflows/source-quality*.yml",
     "languages/**",
-    "rust-toolchain.toml",
-    "scripts/**/*.cjs",
-    "scripts/**/*.mjs"
+    "rust-toolchain.toml"
   ],
   "upstream-tracking-test": [
     ".github/actions/upstream-tracking/**",

@@ -107,7 +107,8 @@ test('provider smoke selection includes shared runtime and policy dependencies',
     ['.github/actions/native-packages/prepare.sh', ['sccache-smoke', 'rust-test-impact-smoke']],
     ['.github/actions/rust-strict-suites/run.mjs', ['sccache-smoke', 'rust-test-impact-smoke', 'portable-policy']],
     ['.github/actions/setup-sccache/action.yml', ['sccache-smoke', 'rust-test-impact-smoke', 'portable-policy', 'provider-checks']],
-    ['policy-wasm/module.wasm.gz', ['clone-regression-smoke', 'sccache-smoke', 'rust-test-impact-smoke']],
+    ['policy-wasm/module.wasm.gz', ['clone-regression-smoke', 'portable-policy']],
+    ['policy-wasm/src/cache.rs', ['sccache-smoke', 'rust-test-impact-smoke']],
     ['rust-toolchain.toml', ['source-quality-smoke', 'sccache-smoke', 'rust-test-impact-smoke', 'portable-policy']],
     ['.github/workflows/workflow-concurrency.yml', ['portable-policy']],
   ];
@@ -117,6 +118,19 @@ test('provider smoke selection includes shared runtime and policy dependencies',
     const head = commit(path);
     for (const name of names) assert.equal(selected(root, 'push', {before: previous}, scopes[name]), true, `${name}: ${path}`);
     previous = head;
+  }
+});
+
+test('unrelated native policy tests do not allocate distributed or language integration runners', t => {
+  const {root, write, commit, base} = fixture(t);
+  write('policy-wasm/tests/native/clones.rs', 'new fixture');
+  commit('ordinary policy fixture');
+  const scopes = JSON.parse(readFileSync(new URL('../provider-validation-scopes.json', import.meta.url), 'utf8'));
+  const actual = selectAll(root, 'push', {before: base}, scopes);
+  assert.equal(actual['portable-policy'], true);
+  assert.equal(actual['clone-regression-smoke'], true);
+  for (const name of ['sccache-smoke', 'rust-test-impact-smoke', 'source-quality-smoke', 'zipp-python']) {
+    assert.equal(actual[name], false, name);
   }
 });
 

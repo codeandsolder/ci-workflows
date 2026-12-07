@@ -17,6 +17,12 @@ assert.deepEqual(self.packageRules,[{
  matchPackageNames:['/^codeandsolder\\/rust-skills2(?:\\/|$)/'],
  matchUpdateTypes:['digest','pinDigest'],
  enabled:false
+},{
+ description:'Promote provider self-pins together using the seven-day first-parent main quarantine.',
+ matchManagers:['github-actions'],
+ matchPackageNames:['/^codeandsolder\\/ci-workflows(?:\\/|$)/'],
+ matchUpdateTypes:['digest','pinDigest'],
+ enabled:false
 }]);
 require('node:child_process').execFileSync(process.execPath,['scripts/promote-strict-policy.mjs'],{stdio:'inherit'});
 assert.equal(fleet.ignoreTests,false);
