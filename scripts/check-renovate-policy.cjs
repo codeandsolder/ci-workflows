@@ -11,13 +11,12 @@ assert.deepEqual(self.extends,[main]);
 assert.equal(fleet.automerge,true);
 assert.equal(fleet.automergeType,'pr');
 assert.equal(fleet.platformAutomerge,false);
-assert.deepEqual(self.packageRules.slice(0,2),[{
- description:'Promote the strict policy checkout and Python action together; prevent reciprocal provider digest churn.',
- matchManagers:['github-actions'],
- matchPackageNames:['/^codeandsolder\\/rust-skills2(?:\\/|$)/'],
- matchUpdateTypes:['digest','pinDigest'],
- enabled:false
-},{
+const strictPolicy=self.packageRules[0];
+assert.deepEqual(strictPolicy.matchManagers,['github-actions','custom.regex']);
+assert.equal(strictPolicy.groupSlug,'published-strict-policy');
+assert.equal(strictPolicy.automerge,true);
+assert.notEqual(strictPolicy.enabled,false);
+assert.deepEqual(self.packageRules[1],{
  description:'Keep all provider self-pins on the manually advanced ci-for-ci branch in one CI-gated Renovate PR.',
  matchManagers:['github-actions'],
  matchPackageNames:['/^codeandsolder\\/ci-workflows(?:\\/|$)/'],
@@ -26,7 +25,7 @@ assert.deepEqual(self.packageRules.slice(0,2),[{
  groupSlug:'provider-ci-self-pins',
  automerge:true,
  automergeType:'pr'
-}]);
+});
 require('node:child_process').execFileSync(process.execPath,['scripts/promote-strict-policy.mjs'],{stdio:'inherit'});
 assert.equal(fleet.osvVulnerabilityAlerts,true);
 assert.equal(fleet.vulnerabilityAlerts.automerge,true);
@@ -52,7 +51,9 @@ const firstRule=trust.packageRules.find(r=>(r.matchPackageNames||[]).join('').in
 assert(firstRule);
 assert.equal(firstRule.automerge,true);
 assert.deepEqual(firstRule.matchUpdateTypes,['digest','pinDigest']);
-assert.deepEqual(firstRule.matchManagers,['github-actions']);
+assert.deepEqual(firstRule.matchManagers,['github-actions','custom.regex']);
+assert.equal(trust.customManagers.length,1);
+assert.equal(trust.customManagers[0].datasourceTemplate,'github-digest');
 const noAge=fleet.packageRules.at(-3);
 assert.deepEqual(noAge.matchPackageNames,['/.*/']);
 assert.equal(noAge.minimumReleaseAge,null);

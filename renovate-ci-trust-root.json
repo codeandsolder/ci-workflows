@@ -5,7 +5,8 @@
     {
       "description": "SHA-pinned first-party shared CI trust roots, validated by consumer CI",
       "matchManagers": [
-        "github-actions"
+        "github-actions",
+        "custom.regex"
       ],
       "matchPackageNames": [
         "/^codeandsolder\\/(?:ci-workflows|rust-skills2)(?:\\/|$)/"
@@ -21,5 +22,18 @@
     }
   ],
   "platformAutomerge": false,
-  "ignoreTests": false
+  "ignoreTests": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github\\/(?:workflows|actions)\\/.*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "repository:\\s*(?<depName>codeandsolder/(?:ci-workflows|rust-skills2))\\r?\\n[ \\t]+ref:[ \\t]*(?<currentDigest>[a-f0-9]{40})[ \\t]+#[ \\t]+(?<currentValue>ci-release|ci-policy|ci-for-ci)(?:\\r?\\n|$)"
+      ],
+      "datasourceTemplate": "github-digest",
+      "versioningTemplate": "exact"
+    }
+  ]
 }
