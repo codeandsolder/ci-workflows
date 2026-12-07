@@ -87,7 +87,9 @@ jobs:
           node --test scripts/native-renovate-automerge.test.mjs
       - name: Test tracker contract and observation gate
         if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
-        run: node --test .github/actions/upstream-tracking/*.test.mjs
+        run: |
+          node --test .github/actions/upstream-tracking/*.test.mjs
+          bash .github/actions/upstream-tracking/detect-cargo.test.sh
       - name: Test persistent observation state
         if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
         run: bash .github/actions/upstream-tracking/observe.integration.test.sh
