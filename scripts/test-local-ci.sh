@@ -79,6 +79,7 @@ jobs:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
     with:
       strict-suites: '[{"name":"root"},{"name":"root-lib","cargo":["--locked","--lib"]},{"name":"nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
+      reference-input-cache-glob: README.md
       prepare-command: cat >/dev/null; exit 0
       plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"ignored-filter":"test(=tests::native_reference)"}]'
       command: cargo doc --locked --no-deps
