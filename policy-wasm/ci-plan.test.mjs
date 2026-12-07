@@ -47,6 +47,19 @@ test('reject unsupported active jobs, mutable references, unknown conditions and
   assert.throws(() => run({'ci.yml': document(call('source-quality'), '\n  push:\n    paths: [src/**]')}));
 });
 
+test('canonical merge gate consumes completed dependencies, not arbitrary expressions', () => {
+  const gate = '  gate:\n    if: ${{ always() }}\n    needs: [rust, quality]\n    uses: ' + shared('merge-gate') +
+    '\n    with:\n      needs-json: ${{ toJSON(needs) }}\n      expected-results: \'[["rust","success"],["quality","success"]]\'\n';
+  const jobs = '  rust:\n    uses: ' + shared('rust-sccache') + '\n  quality:\n    uses: ' + shared('source-quality') + '\n';
+  const result = run({'ci.yml':document(gate + jobs)});
+  assert.equal(result.jobs.at(-1).kind, 'merge-gate');
+  assert.deepEqual(result.jobs.at(-1).needs, ['ci.yml:rust','ci.yml:quality']);
+  assert.deepEqual(JSON.parse(result.jobs.at(-1).options['needs-json']), {quality:{result:'success',outputs:{}},rust:{result:'success',outputs:{}}});
+  for (const invalid of [gate.replace('always()', 'true'), gate.replace('toJSON(needs)', 'toJSON(github)'), gate.replace('[rust, quality]', '[rust, unknown]')]) {
+    assert.throws(() => run({'ci.yml':document(invalid + jobs)}));
+  }
+});
+
 test('branch globs are ordered and tags-only workflows are excluded', () => {
   const result = run({
     'all.yml': document(call('source-quality'), '\n  push:\n    branches: [\'**\', \'!main\', main]'),

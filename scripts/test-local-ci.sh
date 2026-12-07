@@ -35,6 +35,11 @@ mod tests {
     fn answer() {
         assert_eq!(super::answer(), 42);
     }
+    #[test]
+    #[ignore = "fixture exercises explicit native-reference selection"]
+    fn native_reference() {
+        assert_eq!(super::answer(), 42);
+    }
 }
 RS
 printf '[package]\nname = "local-ci-nested"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n[workspace]\n' >"$repo/tools/nested/Cargo.toml"
@@ -75,14 +80,22 @@ jobs:
     with:
       strict-suites: '[{"name":"root"},{"name":"root-lib","cargo":["--locked","--lib"]},{"name":"nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
       prepare-command: cat >/dev/null; exit 0
-      command: |
-        cargo test --locked
-        cargo doc --locked --no-deps
+      plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"ignored-filter":"test(=tests::native_reference)"}]'
+      command: cargo doc --locked --no-deps
   rust-second:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
     with:
+      runner: ubuntu-26.04
+      rust-components: "clippy rustfmt"
       dependency-directories: '["."]'
-      command: echo second-native-job-executed
+      command: test "\$SCCACHE_BIN" = "\$RUSTC_WRAPPER"; echo second-native-job-executed
+  gate:
+    if: \${{ always() }}
+    needs: [rust, rust-second]
+    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@$revision
+    with:
+      needs-json: \${{ toJSON(needs) }}
+      expected-results: '[["rust","success"],["rust-second","success"]]'
   quality:
     uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@$revision
   quarantine:
@@ -101,11 +114,16 @@ git -C "$repo" add .
 git -C "$repo" commit -qm candidate
 (
     cd "$repo"
-    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/context.json" source-quality quarantine rust-sccache >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
+    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/context.json" source-quality quarantine rust-sccache merge-gate >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
-    [[ $(<"$tmp/pass.log") == *'test tests::answer ... ok'* ]]
+    [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
+    [[ $(<"$tmp/pass.log") == *'tests::native_reference'* ]]
+    [[ $(<"$tmp/pass.log") == *'Timing: native test compile '* ]]
+    [[ $(<"$tmp/pass.log") == *'Timing: native test ordinary '* ]]
+    [[ $(<"$tmp/pass.log") == *'Timing: native test ignored '* ]]
     [[ $(<"$tmp/pass.log") == *'Generated '* ]]
     [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
+    [[ $(<"$tmp/pass.log") == *'Merge gate: all 2 dependency results match'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: nested'* ]]
     [[ $(<"$tmp/pass.log") == *'Workspace: `tools/nested`'* ]]
@@ -154,5 +172,29 @@ YAML
         exit 1
     fi
     [[ $(<"$tmp/dirty.log") == *'requires a clean committed candidate'* ]]
+    [[ $(<"$tmp/dirty.log") == *' M README.md'* ]]
+    git restore README.md
+    # A job can leave artifacts after all its own checks pass. The adapter
+    # must identify the paths and withhold the verified native context.
+    cat >.github/workflows/unconventional.yaml <<YAML
+name: Dirty native job
+on:
+  push:
+    branches: [main]
+jobs:
+  rust:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
+    with:
+      command: printf 'artifact' > 'unexpected artifact.log'
+YAML
+    git add .github/workflows/unconventional.yaml
+    git commit -qm dirty-job
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/dirty-job.json" rust-sccache >"$tmp/dirty-job.log" 2>&1; then
+        echo 'job that produced an untracked artifact was accepted' >&2
+        exit 1
+    fi
+    [[ $(<"$tmp/dirty-job.log") == *'requires a clean committed candidate'* ]]
+    [[ $(<"$tmp/dirty-job.log") == *'unexpected artifact.log'* ]]
+    test ! -e "$tmp/dirty-job.json"
 )
 echo 'Local CI host adapter smoke passed'

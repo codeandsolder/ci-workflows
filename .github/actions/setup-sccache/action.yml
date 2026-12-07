@@ -21,6 +21,10 @@ inputs:
     description: Stable compilation workload identity; defaults to the caller workflow and job.
     required: false
     default: ""
+  transfer-cache:
+    description: Restore and publish the public compiler cache archive; false for prebuilt execution-only jobs
+    required: false
+    default: "true"
   cache-size-mib:
     description: Maximum public GitHub-hosted sccache size in MiB.
     required: false
@@ -43,8 +47,14 @@ runs:
       shell: bash
       env:
         CACHE_EXECUTION: ${{ inputs.execution }}
+        TRANSFER_CACHE: ${{ inputs.transfer-cache }}
       run: |
         set -euo pipefail
+        case "$TRANSFER_CACHE" in
+          true|false) ;;
+          *) echo "transfer-cache must be true or false" >&2; exit 2 ;;
+        esac
+        echo "CODEANDSOLDER_SCCACHE_TRANSFER_CACHE=$TRANSFER_CACHE" >> "$GITHUB_ENV"
         case "$CACHE_EXECUTION" in
           native) ;;
           cross)
@@ -66,7 +76,7 @@ runs:
       if: steps.mode.outputs.mode == 'public-actions'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       with:
-        version: v0.20.1
+        version: v0.21.0
         disable_annotations: true
 
     - name: Compute public compiler-cache key
@@ -93,7 +103,7 @@ runs:
         bash "$GITHUB_ACTION_PATH/public-cache-key.sh"
 
     - name: Restore public compiler cache
-      if: steps.mode.outputs.mode == 'public-actions'
+      if: steps.mode.outputs.mode == 'public-actions' && inputs.transfer-cache == 'true'
       id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:

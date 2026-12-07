@@ -136,7 +136,7 @@ test('workflow rejects policy before provisioning by default, prepares only when
   }
   assert.match(workflow, /if: inputs.strict-suites != '' && inputs.prepare-command == ''/);
   assert.match(workflow, /if: inputs.strict-suites != '' && inputs.prepare-command != ''/);
-  assert.match(workflow, /if: inputs.test-suites != ''\n/);
+  assert.match(workflow, /if: inputs.test-suites != '' \|\| inputs.test-phase != 'full'\n/);
   assert.match(workflow, /STRICT_PLAN_DIR: .*steps.strict-early.outputs.plan-dir \|\| steps.strict-late.outputs.plan-dir/);
 });
 

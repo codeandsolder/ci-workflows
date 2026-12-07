@@ -25,7 +25,10 @@ head=$(git rev-parse HEAD)
 clean_candidate() {
     local status
     status=$(git status --porcelain --untracked-files=all) || return
-    [[ -z "$status" ]] || { echo "local CI requires a clean committed candidate" >&2; exit 2; }
+    if [[ -n "$status" ]]; then
+        printf 'local CI requires a clean committed candidate\n%s\n' "$status" >&2
+        exit 2
+    fi
     [[ "$(git rev-parse HEAD)" == "$head" ]]
 }
 clean_candidate
@@ -37,6 +40,8 @@ fi
 scratch=$(mktemp -d "$(dirname "$CARGO_TARGET_DIR")/local-ci.XXXXXXXX")
 cleanup() {
     local rc=$?
+    # Do not delete scratch files while a launched job can still use them.
+    wait || true
     if [[ -f "$scratch/summary.md" ]]; then cat "$scratch/summary.md"; fi
     if [[ -f "$scratch/report.json" ]]; then cat "$scratch/report.json"; fi
     rm -rf -- "$scratch"
@@ -137,7 +142,13 @@ strict_job() {
     local strict_ref=$1 policy_ref dep_ref inline_ref directory args panics requested
     skills_checkout "$strict_ref"
     resolve_contract "$gate/.github/workflows/strict-rust.yml"
-    only_inputs rust-toolchain working-directory cargo-args rust-targets checkout-submodules apt-packages ban-python-outside-ci python-ci-paths allow-test-panics dependency-quality
+    local -a strict_inputs=(rust-toolchain working-directory cargo-args rust-targets checkout-submodules apt-packages ban-python-outside-ci python-ci-paths allow-test-panics dependency-quality)
+    if jq -e '.inputs | has("rustflags")' <<<"$contract" >/dev/null; then
+        strict_inputs+=(rustflags)
+        export RUSTFLAGS
+        RUSTFLAGS=$(effective_rustflags "$(input rustflags)")
+    fi
+    only_inputs "${strict_inputs[@]}"
     policy_ref=$(reference codeandsolder/ci-workflows/.github/actions/resolve-rust-toolchain)
     shared_checkout "$policy_ref"
     for action in workflow-concurrency-policy rust-ci-sccache-policy; do
@@ -226,20 +237,81 @@ strict_scope_compile() {
     [[ -n "$plan" ]]
     STRICT_PLAN_DIR="$plan" strict_scope_phase compile
 }
+# Invoke the pinned shared test driver rather than a second test selection
+# implementation. Keep only the baseline DB and installed tools in the
+# repository's Git common directory; the campaign owns build lifetime.
+test_suite_job() {
+    local driver="$shared/.github/actions/rust-test-impact/suite.mjs" output paths binary plan path store directory status=0
+    store="$(git rev-parse --path-format=absolute --git-common-dir)/ci-workflows-test-impact"
+    mkdir -p "$store"
+    (
+        flock -x 9
+        bash "$shared/.github/actions/install-rust-toolchain/install.sh" "$RUSTUP_TOOLCHAIN" llvm-tools-preview "" false
+        output=$(mktemp "$scratch/test-suite-output.XXXXXXXX")
+        paths=$(mktemp "$scratch/test-suite-paths.XXXXXXXX")
+        GITHUB_OUTPUT="$output" TEST_SUITES="$1" TEST_PHASE=full node "$driver" prepare "$store/baselines"
+        plan=$(sed -n 's/^plan=//p' "$output")
+        [[ -f "$plan" ]] || fail "missing test-suite plan"
+        binary=$(bash "$shared/languages/tools/install.sh" cargo-nextest "$store/tools/nextest")
+        directory=$(dirname "$binary")
+        export PATH="$directory:$PATH"
+        GITHUB_PATH="$paths" TEST_PHASE=full node "$driver" install "$store/tools/collector"
+        while IFS= read -r path; do
+            [[ -d "$path" ]] || fail "invalid collector installation path"
+            export PATH="$path:$PATH"
+        done <"$paths"
+        TEST_SUITE_PLAN="$plan" node "$driver" execute || status=$?
+        TEST_SUITE_PLAN="$plan" node "$driver" summarize || echo "local CI: advisory coverage summary unavailable" >&2
+        return "$status"
+    ) 9>"$store/lock"
+}
+
+plain_suite_job() {
+    local binary
+    binary=$(quality_tool cargo-nextest)
+    PATH="$(dirname "$binary"):$PATH" node "$shared/scripts/plain-test-suites.mjs" "$1"
+}
+
+effective_rustflags() {
+    local flags=$1
+    if [[ "$flags" == auto ]]; then
+        [[ $(uname -m) == x86_64 ]] || fail "auto Rust flags require supported native architecture"
+        flags="-C target-cpu=x86-64-v2"
+    fi
+    printf '%s' "$flags"
+}
+
 rust_job() {
-    local flags command prepare strict_output directories
+    local flags command prepare strict_output directories test_suites
     resolve_contract "$shared/.github/workflows/rust-sccache.yml"
-    only_inputs prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server
+    local -a native_inputs=(prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server test-phase test-artifact-group test-shard-count test-shard-index test-archive-assets test-dependencies-succeeded)
+    local plain_suites=''
+    if jq -e '.inputs | has("plain-test-suites")' <<<"$contract" >/dev/null; then
+        native_inputs+=(plain-test-suites)
+        plain_suites=$(input plain-test-suites)
+    fi
+    only_inputs "${native_inputs[@]}"
     require_input validation-tier routine
     require_input cache-execution native
     require_input checkout-submodules false
-    require_input test-suites ""
-    require_input rust-components ""
+    test_suites=$(input test-suites)
+    [[ -z "$plain_suites" || -z "$test_suites" ]] || fail "plain and instrumented test scopes are mutually exclusive"
+    # This local planner does not implement the artifact/matrix graph; never
+    # silently accept an execution phase it cannot reproduce.
+    require_input test-phase full
+    require_input test-artifact-group ""
+    require_input test-shard-count 1
+    require_input test-shard-index 0
+    require_input test-archive-assets '[]'
+    require_input test-dependencies-succeeded false
     require_input rust-targets ""
     require_input uv-version ""
     require_input node-version ""
     require_input isolate-public-sccache-server false
-    require_input runner ubuntu-24.04
+    case "$(input runner)" in
+        ubuntu-24.04|ubuntu-26.04) [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail "native Linux x86_64 host required" ;;
+        *) fail "unsupported native runner: $(input runner)" ;;
+    esac
     local STRICT_SUITES STRICT_TOOLCHAIN
     STRICT_SUITES=$(input strict-suites)
     STRICT_TOOLCHAIN=$RUSTUP_TOOLCHAIN
@@ -248,11 +320,26 @@ rust_job() {
     if [[ -n "$STRICT_SUITES" && -n "$directories" ]]; then fail "strict suites already derive dependency directories"; fi
     if [[ -n "$STRICT_SUITES" ]]; then strict_scope_prepare; fi
     compiler "$(input rust-toolchain)"
-    flags=$(input rustflags)
-    if [[ "$flags" == auto ]]; then
-        [[ $(uname -m) == x86_64 ]] || fail "auto Rust flags require supported native architecture"
-        flags="-C target-cpu=x86-64-v2"
+    local component installed requested_components host canonical
+    local -a component_list
+    requested_components=$(input rust-components)
+    IFS=', ' read -r -a component_list <<<"$requested_components"
+    if (("${#component_list[@]}")); then
+        installed=$(rustup component list --toolchain "$RUSTUP_TOOLCHAIN" --installed)
+        host=$(rustc +"$RUSTUP_TOOLCHAIN" -vV | sed -n 's/^host: //p')
+        [[ -n "$host" ]] || fail "unknown Rust compiler host"
+        for component in "${component_list[@]}"; do
+            [[ "$component" =~ ^[a-zA-Z0-9_-]+$ ]] || fail "invalid Rust component: $component"
+            canonical=${component%-preview}
+            if ! awk -v canonical="$canonical" -v component="$component" -v host="$host" '$0 == canonical || $0 == canonical "-" host || $0 == component || $0 == component "-" host { found=1 } END { exit !found }' <<<"$installed"; then
+                fail "requested Rust component not installed: $component"
+            fi
+        done
     fi
+    # Hosted setup-sccache exposes both aliases to caller commands. Use
+    # the existing managed compiler wrapper for C/C++ parity tools too.
+    export SCCACHE_BIN="$RUSTC_WRAPPER"
+    flags=$(effective_rustflags "$(input rustflags)")
     # Require one unambiguous routine native compiler configuration.
     if [[ -n "$native_context" ]]; then
         local context
@@ -268,7 +355,7 @@ rust_job() {
     fi
     prepare=$(input prepare-command)
     command=$(input command)
-    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" ]] || fail "empty Rust validation operation"
+    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
     if [[ -n "$STRICT_SUITES" ]]; then
         strict_scope_dependencies
@@ -284,52 +371,94 @@ rust_job() {
         if [[ -n "$prepare" ]]; then strict_scope_phase preflight; fi
         strict_scope_compile
     fi
+    if [[ -n "$test_suites" ]]; then test_suite_job "$test_suites"; fi
+    if [[ -n "$plain_suites" ]]; then plain_suite_job "$plain_suites"; fi
     if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
 }
-while IFS= read -r entry; do
+# Resolve and execute one immutable job in a separate scratch namespace.
+# Native jobs retain the original target so the focused check can reuse it;
+# independent strict work cannot contend on that Cargo target's lock.
+local_ci_run_job() {
+    local entry=$1 scratch=$2 jobs=$3
+    local ref id kind
     ref=$(jq -er .ref <<<"$entry")
     id=$(jq -er .id <<<"$entry")
     kind=$(jq -er .kind <<<"$entry")
+    export RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary.md"
+    export CARGO_BUILD_JOBS="$jobs"
+    if [[ "$kind" == strict-rust ]]; then
+        export CARGO_TARGET_DIR="$scratch/target" CARGO_BUILD_BUILD_DIR="$scratch/target"
+        mkdir -p "$CARGO_TARGET_DIR"
+    fi
     echo "local CI: $id ($kind) @ $ref"
-    (
-        if [[ "$kind" == strict-rust ]]; then
-            strict_job "$ref"
-            exit
+    if [[ "$kind" == strict-rust ]]; then
+        strict_job "$ref"
+        return
+    fi
+    shared_checkout "$ref"
+    case "$kind" in
+        source-quality) source_job ;;
+        clone-regression)
+            resolve_contract "$shared/.github/workflows/clone-regression.yml"
+            only_inputs
+            bash "$shared/.github/scripts/run-clone-regression.sh" "$root" "$scratch/clones-$ref" "$base" ""
+            ;;
+        quarantine)
+            # The local branch-push plan owns the exact comparison SHA.
+            [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
+            node "$shared/policy-wasm/quarantine.mjs" "$shared/policy-wasm/module.json" "$base" 72 auto
+            ;;
+        workflow-concurrency)
+            resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"
+            only_inputs runner
+            require_input runner auto
+            node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+            binary=$(quality_tool actionlint)
+            bash "$shared/languages/actionlint/run.sh" "$root" "$binary" "$shared/languages/actionlint/actionlint.yaml"
+            ;;
+        rust-dependency-gate)
+            resolve_contract "$shared/.github/workflows/rust-dependency-gate.yml"
+            only_inputs working-directories checkout-submodules
+            require_input checkout-submodules false
+            metadata_dependencies "$(input working-directories)"
+            ;;
+        rust-sccache) rust_job ;;
+        merge-gate)
+            resolve_contract "$shared/.github/workflows/merge-gate.yml"
+            only_inputs needs-json expected-results
+            NEEDS_JSON="$(input needs-json)" EXPECTED_RESULTS="$(input expected-results)" node "$shared/.github/actions/merge-gate/run.mjs"
+            ;;
+        *) fail "unsupported invocation: $kind" ;;
+    esac
+}
+
+local_ci_finish_job() {
+    local entry=$1 job_directory=$2 status=$3 id
+    id=$(jq -er .id <<<"$entry") || return
+    if [[ -f "$job_directory/summary.md" ]]; then
+        cat "$job_directory/summary.md" >>"$scratch/summary.md" || return
+    fi
+    ((status == 0)) || return "$status"
+    if [[ -f "$job_directory/native-context.json" ]]; then
+        if [[ -f "$scratch/native-context.json" ]]; then
+            [[ $(<"$scratch/native-context.json") == $(<"$job_directory/native-context.json") ]] ||
+                { echo "local CI: conflicting routine native build contexts" >&2; return 2; }
+        else
+            cp "$job_directory/native-context.json" "$scratch/native-context.json" || return
         fi
-        shared_checkout "$ref"
-        case "$kind" in
-            source-quality) source_job ;;
-            clone-regression)
-                resolve_contract "$shared/.github/workflows/clone-regression.yml"
-                only_inputs
-                bash "$shared/.github/scripts/run-clone-regression.sh" "$root" "$scratch/clones-$ref" "$base" ""
-                ;;
-            quarantine)
-                # The local branch-push plan owns the exact comparison SHA.
-                [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
-                node "$shared/policy-wasm/quarantine.mjs" "$shared/policy-wasm/module.json" "$base" 72 auto
-                ;;
-            workflow-concurrency)
-                resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"
-                only_inputs runner
-                require_input runner auto
-                node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
-                binary=$(quality_tool actionlint)
-                bash "$shared/languages/actionlint/run.sh" "$root" "$binary" "$shared/languages/actionlint/actionlint.yaml"
-                ;;
-            rust-dependency-gate)
-                resolve_contract "$shared/.github/workflows/rust-dependency-gate.yml"
-                only_inputs working-directories checkout-submodules
-                require_input checkout-submodules false
-                metadata_dependencies "$(input working-directories)"
-                ;;
-            rust-sccache) rust_job ;;
-            *) fail "unsupported invocation: $kind" ;;
-        esac
-    ) </dev/null
-    jq --arg id "$id" '.[$id]=true' "$scratch/results.json" >"$scratch/results.tmp"
+    fi
+    jq --arg id "$id" '.[$id]=true' "$scratch/results.json" >"$scratch/results.tmp" || return
     mv "$scratch/results.tmp" "$scratch/results.json"
-done < <(jq -c '.jobs[]' "$scratch/plan.json")
+}
+
+# The plan's independent jobs can overlap; reserve compiler slots separately
+# from metadata/source-only jobs. Source quality may compile the WGSL tool.
+source_compiles=false
+if [[ -n $(git ls-files -- '*.wgsl') ]]; then source_compiles=true; fi
+# shellcheck source=scripts/local-ci-schedule.sh
+source "$provider/scripts/local-ci-schedule.sh"
+schedule_local_ci_jobs "$scratch/plan.json" "$scratch" "${CARGO_BUILD_JOBS:-$(nproc)}" "$source_compiles"
+
 clean_candidate
 compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
 if [[ -n "$compiler_channel" ]]; then [[ "$compiler_channel" == "$RUSTUP_TOOLCHAIN" ]]; rustc +"$RUSTUP_TOOLCHAIN" -vV; fi

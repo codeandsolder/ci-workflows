@@ -41,6 +41,7 @@ jobs:
         with:
           toolchain: ${{ steps.compiler.outputs.channel }}
           targets: wasm32-wasip1
+          components: clippy,rustfmt
           select: "true"
       - name: Setup mandatory sccache
         uses: ./.github/actions/setup-sccache
@@ -63,10 +64,12 @@ jobs:
       - name: Test host bridge and bundled policy
         shell: bash
         run: |
-          node --test policy-wasm/workspace.test.mjs
+          node --test policy-wasm/workspace.test.mjs policy-wasm/package.test.mjs
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
           node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           node policy-wasm/run.mjs policy-wasm/module.json concurrency .
+          node --test scripts/plain-test-suites.test.mjs
+          bash scripts/test-local-ci-schedule.sh
           bash scripts/test-local-ci.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -231,7 +234,7 @@ jobs:
       - name: Validate the same policy binary on each platform
         shell: bash
         run: |
-          node --test policy-wasm/workspace.test.mjs
+          node --test policy-wasm/workspace.test.mjs policy-wasm/package.test.mjs
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
 
   terminal:

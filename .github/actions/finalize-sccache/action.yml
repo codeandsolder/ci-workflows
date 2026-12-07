@@ -79,6 +79,7 @@ runs:
     - name: Save trusted public compiler cache
       if: >-
         env.CODEANDSOLDER_SCCACHE_MODE == 'public-actions' &&
+        env.CODEANDSOLDER_SCCACHE_TRANSFER_CACHE == 'true' &&
         env.CODEANDSOLDER_SCCACHE_CACHE_HIT != 'true' &&
         env.CODEANDSOLDER_SCCACHE_REFRESH == 'true' &&
         (github.event_name == 'workflow_dispatch' ||

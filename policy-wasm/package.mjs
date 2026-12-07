@@ -36,9 +36,9 @@ if (process.argv.length !== 5 || !['pack', 'verify'].includes(operation) ||
 }
 
 const raw = await readFile(compiled);
+if (!WebAssembly.validate(raw)) throw new Error("invalid WebAssembly module");
 const source_sha256 = await sourceDigest();
 if (operation === 'pack') {
-  if (!WebAssembly.validate(raw)) throw new Error('invalid WebAssembly module');
   const manifest = {format: 1, compiler, source_sha256, wasm_sha256: sha256(raw)};
   await writeFile(path.join(root, 'module.wasm.gz'), gzipSync(raw, {level: 9}));
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');

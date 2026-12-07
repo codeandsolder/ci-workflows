@@ -176,8 +176,32 @@ or baseline collection.
 
 The compiler cache remains mandatory. See the
 [unified suite contract](.github/actions/rust-test-impact/README.md) for scope
-selection, doctests and continuous profiling. The provider's unified smoke
-verifies real reports from both nested workspaces.
+selection, doctests, continuous profiling and compile-once sharded execution.
+The provider smoke verifies real merged reports from independent execution
+runners and nested workspaces.
+
+## Uninstrumented full test suites
+
+Use `plain-test-suites` for routine native Linux x64 callers that require
+full tests without affected-test or profiling instrumentation. Each scope
+compiles its exact Cargo selection once, executes ordinary tests in
+parallel with Nextest, and optionally runs an explicit ignored-test
+filter against the same binary metadata. Doctests are a separate Cargo
+scope because Nextest cannot execute them.
+
+~~~yaml
+with:
+  plain-test-suites: |
+    [{"name":"native","cargo":["--workspace","--locked"],"ignored-filter":"binary(=native_reference)","doctests":["--workspace","--locked"]}]
+~~~
+
+The local host adapter schedules the verified dependency DAG using at most
+two compiler lanes sharing the configured aggregate Cargo job budget,
+plus up to three independent source/metadata lanes. A native job keeps
+the transaction's target; independent strict jobs use separate temporary
+targets. Native jobs sharing the target remain serialized, and publication
+requires successful evidence for every planned job. Each job and native
+test stage emits elapsed-time measurements.
 
 ## Enforced PR workflow supersession policy
 
@@ -389,8 +413,8 @@ Each scope executes Nextest once and derives the authoritative full regression
 result, per-test baseline, shadow prediction and optional HTML/LCOV/JSON coverage
 from that same instrumented execution. Keep only non-overlapping setup, build,
 lint and validation in `command`. Separate doctest scopes remain authoritative.
-An empty test-suites input executes only the caller command; no hidden extra
-test pass is performed. Shadow prediction is advisory until verified.
+With the default full phase, an empty test-suites input executes only the caller
+command. Sharded consumers read the verified producer specification instead. Shadow prediction is advisory until verified.
 See [Unified Rust test suites](.github/actions/rust-test-impact/README.md) for
 the schema, feature/target separation and subprocess profiling requirements.
 
