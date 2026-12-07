@@ -141,11 +141,16 @@ impl Age {
 // removal of every affected version of that crate from the candidate graph.
 #[derive(Deserialize)]
 struct SecurityInput {
-    before: Vec<Package>,
-    after: Vec<Package>,
+    workspaces: Vec<SecurityWorkspace>,
     young: Vec<Package>,
     matches: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     advisories: BTreeMap<String, OsvAdvisory>,
+}
+
+#[derive(Deserialize)]
+struct SecurityWorkspace {
+    before: Vec<Package>,
+    after: Vec<Package>,
 }
 
 #[derive(Deserialize)]
@@ -218,48 +223,54 @@ impl SecurityInput {
                 let new = semver::Version::parse(&pkg.version).ok()?;
                 for id in self.ids(pkg)? {
                     let affected = self.affected(pkg, id)?;
-                    if affected
+                    affected
                         .database_specific
-                        .as_ref()
-                        .and_then(|db| db.informational.as_ref())
-                        .is_none()
-                    {
-                        return None;
-                    }
+                        .as_ref()?
+                        .informational
+                        .as_ref()?;
                 }
                 let mut fixed = BTreeSet::new();
-                for old in self.before.iter().filter(|old| {
-                    old.name == pkg.name && old.source == pkg.source && !self.after.contains(old)
+                // Each independently resolved lockfile owns its own version
+                // transition. A separate workspace still awaiting remediation
+                // must not delay a verified fix in this one.
+                for workspace in self.workspaces.iter().filter(|workspace| {
+                    workspace.after.contains(pkg) && !workspace.before.contains(pkg)
                 }) {
-                    let old_version = semver::Version::parse(&old.version).ok()?;
-                    for id in self.ids(old)? {
-                        let affected = self.affected(old, id)?;
-                        if affected
-                            .database_specific
-                            .as_ref()
-                            .and_then(|db| db.informational.as_ref())
-                            .is_some()
-                        {
-                            continue;
-                        }
-                        if self
-                            .after
-                            .iter()
-                            .filter(|other| other.name == pkg.name)
-                            .any(|other| self.ids(other).is_none_or(|ids| ids.contains(id)))
-                        {
-                            continue;
-                        }
-                        if affected
-                            .ranges
-                            .iter()
-                            .filter(|range| range.kind == "SEMVER")
-                            .flat_map(|range| &range.events)
-                            .filter_map(|event| event.fixed.as_ref())
-                            .filter_map(|version| semver::Version::parse(version).ok())
-                            .any(|boundary| old_version < boundary && boundary <= new)
-                        {
-                            fixed.insert(id.clone());
+                    for old in workspace.before.iter().filter(|old| {
+                        old.name == pkg.name
+                            && old.source == pkg.source
+                            && !workspace.after.contains(old)
+                    }) {
+                        let old_version = semver::Version::parse(&old.version).ok()?;
+                        for id in self.ids(old)? {
+                            let affected = self.affected(old, id)?;
+                            if affected
+                                .database_specific
+                                .as_ref()
+                                .and_then(|db| db.informational.as_ref())
+                                .is_some()
+                            {
+                                continue;
+                            }
+                            if workspace
+                                .after
+                                .iter()
+                                .filter(|other| other.name == pkg.name)
+                                .any(|other| self.ids(other).is_none_or(|ids| ids.contains(id)))
+                            {
+                                continue;
+                            }
+                            if affected
+                                .ranges
+                                .iter()
+                                .filter(|range| range.kind == "SEMVER")
+                                .flat_map(|range| &range.events)
+                                .filter_map(|event| event.fixed.as_ref())
+                                .filter_map(|version| semver::Version::parse(version).ok())
+                                .any(|boundary| old_version < boundary && boundary <= new)
+                            {
+                                fixed.insert(id.clone());
+                            }
                         }
                     }
                 }

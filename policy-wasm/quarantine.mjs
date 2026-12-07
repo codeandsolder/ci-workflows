@@ -204,9 +204,13 @@ async function securityExemptions(module, root, snapshot, young, request) {
     selector: 'auto', before: {}, after: files, removed_manifests: {},
   });
   const names = new Set(young.map(pkg => pkg.name));
-  const before = inventory(snapshot.before).filter(pkg => names.has(pkg.name));
+  const workspaces = Object.keys(snapshot.after).map(file => ({
+    before: inventory(Object.hasOwn(snapshot.before, file) ? {[file]:snapshot.before[file]} : {}).filter(pkg => names.has(pkg.name)),
+    after: inventory({[file]:snapshot.after[file]}).filter(pkg => names.has(pkg.name)),
+  })).filter(workspace => workspace.before.length && workspace.after.length);
+  if (!workspaces.length) return [];
+  const before = workspaces.flatMap(workspace => workspace.before);
   const after = inventory(snapshot.after).filter(pkg => names.has(pkg.name));
-  if (!before.length) return [];
   const packages = [...new Map([...before, ...after].map(pkg => [JSON.stringify([pkg.name, pkg.version]), pkg])).values()];
   const queries = packages.map(pkg => ({package: {name: pkg.name, ecosystem: 'crates.io'}, version: pkg.version}));
   const matches = new Map();
@@ -250,7 +254,7 @@ async function securityExemptions(module, root, snapshot, young, request) {
       if (advisory.id !== id || !Array.isArray(advisory.affected)) throw new Error('invalid OSV advisory');
       advisories.set(id, advisory);
     }
-    return guest(module, root, 'quarantine-security', {before, after, young,
+    return guest(module, root, 'quarantine-security', {workspaces, young,
       matches: Object.fromEntries([...matches].map(([name, versions]) => [name, Object.fromEntries(versions)])),
       advisories: Object.fromEntries(advisories)});
   } catch (error) {

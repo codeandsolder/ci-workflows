@@ -287,6 +287,7 @@ test('large initial lockfile receives a bounded paced request budget', async () 
 test('OSV exemption applies only to actual fixed versions and not unrelated young crates', async t => {
   const f = fixture(t);
   f.write('Cargo.lock', lock(['affected', '1.0.0'], ['unrelated', '1.0.0']));
+  f.write('independent/Cargo.lock', lock(['affected','1.0.0']));
   const base = f.baseline();
   const now = Date.parse('2026-12-07T12:00:00Z');
   const publication = async () => ({ok:true, json:async () => ({versions:[
