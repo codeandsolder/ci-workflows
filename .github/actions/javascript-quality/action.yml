@@ -9,6 +9,8 @@ runs:
   steps:
     - name: Install pinned Oxlint
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" oxlint "$RUNNER_TEMP/oxlint"
     - name: Reject JavaScript and TypeScript correctness errors
       shell: bash

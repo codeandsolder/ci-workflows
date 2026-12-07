@@ -582,6 +582,8 @@ jobs:
       - name: Install pinned Nextest for uninstrumented tests
         if: inputs.plain-test-suites != ''
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           binary=$(bash .ci-workflows/languages/tools/install.sh cargo-nextest "$RUNNER_TEMP/ci-nextest")
           dirname "$binary" >> "$GITHUB_PATH"

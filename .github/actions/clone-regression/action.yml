@@ -13,6 +13,7 @@ runs:
     - name: Compare clones against base
       shell: bash
       env:
+        GH_TOKEN: ${{ github.token }}
         BASE_SHA: ${{ inputs.base-sha }}
         PR_HEAD_SHA: ${{ inputs.pr-head-sha }}
       run: >-
