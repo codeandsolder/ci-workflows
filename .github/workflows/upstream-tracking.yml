@@ -221,7 +221,7 @@ jobs:
           node-version: "26"
       - name: Detect tracked Rust source in the exact prepared candidate
         id: rust-source
-        run: bash .ci-upstream/.github/actions/upstream-tracking/detect-cargo.sh "$GITHUB_WORKSPACE" "$GITHUB_OUTPUT"
+        run: node .ci-upstream/.github/actions/upstream-tracking/detect-cargo.mjs "$GITHUB_WORKSPACE" "$GITHUB_OUTPUT"
       - name: Enforce external crate release age before regeneration
         id: quarantine
         if: steps.rust-source.outputs.rust == 'true' || inputs.rust-toolchain != ''
@@ -362,7 +362,7 @@ jobs:
       - name: Detect tracked Rust source in the exact generated candidate
         id: rust-source
         if: steps.check.outputs.checked == 'true'
-        run: bash .ci-workflows/.github/actions/upstream-tracking/detect-cargo.sh "$GITHUB_WORKSPACE" "$GITHUB_OUTPUT"
+        run: node .ci-workflows/.github/actions/upstream-tracking/detect-cargo.mjs "$GITHUB_WORKSPACE" "$GITHUB_OUTPUT"
       - name: Enforce external crate release age as well
         id: quarantine
         if: steps.check.outputs.checked == 'true' && (steps.rust-source.outputs.rust == 'true' || inputs.rust-toolchain != '')
@@ -555,12 +555,7 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .ci-upstream
           persist-credentials: false
-          sparse-checkout: |
-            policy-wasm/run.sh
-            policy-wasm/wasmer.sh
-            policy-wasm/module.json
-            policy-wasm/module.wasm.gz
-          sparse-checkout-cone-mode: false
+          sparse-checkout: .github/actions/upstream-tracking
       - name: Maintain tracking and CI-review issues
         env:
           GH_TOKEN: ${{ github.token }}
@@ -607,8 +602,7 @@ jobs:
             issue=$(lookup "$1")
             if [[ -n "$issue" ]]; then gh issue close "$issue" --repo "$repo" --comment "Recovered: $url"; fi
           }
-          outcome=$(jq -cn 'env | {OBSERVE, PREPARE, GENERATE, VALIDATE, PUBLISH, RELEASE, STATUS, BASE, PREPARE_CHANGED, PREPARED_HEAD, GENERATION_REQUIRED, GENERATE_ELIGIBLE, GENERATED_HEAD, CHECKED, ELIGIBLE, RUST, RUST_TOOLCHAIN, VALIDATED_HEAD, RELEASE_NEEDED} | map_values(. // "")' |
-            bash .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json upstream-outcome "$GITHUB_WORKSPACE")
+          outcome=$(node .ci-upstream/.github/actions/upstream-tracking/outcome.mjs)
           state=$(jq -r .state <<< "$outcome")
           reason=$(jq -r .reason <<< "$outcome")
           if [[ "$DRIFT" == true ]]; then
