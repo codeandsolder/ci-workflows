@@ -28,6 +28,20 @@ archive="refs/tags/fork-history/$base/$upstream"
 if publish "$ancestor" "$upstream"; then exit 1; fi
 if publish "$head" "$base"; then exit 1; fi
 test "$(remote_ref refs/heads/main)" = "$base"
+# The exact candidate must also preserve every reviewed CI surface.
+for path in .github/workflows/ci.yml .github/actions/helper/action.yml .cargo/config.toml rust-toolchain.toml scripts/ci/validate.sh; do
+  git checkout -q --detach "$head"
+  mkdir -p "$(dirname "$path")"
+  printf 'altered CI\n' > "$path"
+  git add "$path"
+  git commit -qm 'Alter reviewed CI surface'
+  unsafe=$(git rev-parse HEAD)
+  git bundle create -q ../unsafe.bundle HEAD ^"$ancestor"
+  git checkout -q --detach "$base"
+  if node "$here/publish.mjs" main "$base" "$unsafe" "$upstream" ../unsafe.bundle; then exit 1; fi
+  test "$(remote_ref refs/heads/main)" = "$base"
+  if git --git-dir=../origin.git show-ref --verify --quiet "$archive"; then exit 1; fi
+done
 # A concurrent rollback must fail atomically, without creating an archive.
 git --git-dir=../origin.git update-ref refs/heads/main "$ancestor"
 if publish "$head" "$upstream"; then exit 1; fi

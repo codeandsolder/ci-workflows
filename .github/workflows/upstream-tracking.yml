@@ -452,17 +452,20 @@ jobs:
 
   publish:
     needs: [observe, prepare, generate, validate]
-    if: ${{ !cancelled() && needs.prepare.outputs.changed == 'true' && needs.validate.result == 'success' && needs.validate.outputs.head != '' && ((inputs.rust-toolchain == '' && needs.validate.outputs.rust != 'true') || needs.validate.outputs.eligible == 'true') }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', inputs.target-branch) && needs.prepare.outputs.changed == 'true' && needs.validate.result == 'success' && needs.validate.outputs.head != '' && ((inputs.rust-toolchain == '' && needs.validate.outputs.rust != 'true') || needs.validate.outputs.eligible == 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    # Dedicated per-fork write identity; unavailable to candidate jobs.
+    environment: upstream-publication
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.target-branch }}
           fetch-depth: 0
           fetch-tags: false
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ job.workflow_repository }}
@@ -483,8 +486,21 @@ jobs:
           GENERATED_HEAD: ${{ needs.generate.outputs.head }}
           UPSTREAM: ${{ needs.observe.outputs.upstream }}
           GENERATED_FILES: ${{ inputs.generated-files }}
+          PUBLISH_KEY: ${{ secrets.UPSTREAM_PUBLISH_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test -n "$PUBLISH_KEY" || { echo "Missing upstream-publication environment credential" >&2; exit 1; }
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/upstream-key.XXXXXX")
+          known=$(mktemp "$RUNNER_TEMP/upstream-known-hosts.XXXXXX")
+          trap 'rm -f "$key" "$known"' EXIT
+          printf '%s\n' "$PUBLISH_KEY" > "$key"
+          unset PUBLISH_KEY
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$known"
+          test -s "$known"
+          git remote set-url --push origin "git@github.com:$GITHUB_REPOSITORY.git"
+          git config core.sshCommand "ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$known' -o BatchMode=yes"
           if [[ -n "$GENERATED_HEAD" ]]; then
             test "$HEAD" = "$GENERATED_HEAD"
             node .ci-upstream/.github/actions/upstream-tracking/publish.mjs "$TARGET" "$BASE" "$HEAD" "$UPSTREAM" "$RUNNER_TEMP/generated.bundle" "$SOURCE" "$GENERATED_FILES"
