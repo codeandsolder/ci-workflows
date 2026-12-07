@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: ""
+      changed-commands:
+        description: JSON array of named additional commands with literal repository-relative input/output paths; qualify on contract changes or explicit validation
+        required: false
+        type: string
+        default: ""
       rust-toolchain:
         description: Explicit release compatibility toolchain, or the exact routine repository pin
         required: false
@@ -250,6 +255,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/rust-test-impact
+            .github/scripts
             scripts
             .github/actions/rust-strict-suites
             .github/actions/rust-dependency-quality
@@ -586,6 +592,15 @@ jobs:
         run: |
           set -euo pipefail
           ${{ inputs.command }}
+
+      - name: Run path-scoped caller validation
+        if: inputs.changed-commands != ''
+        shell: bash
+        env:
+          CHANGED_COMMANDS: ${{ inputs.changed-commands }}
+        run: |
+          set -euo pipefail
+          node .ci-workflows/.github/scripts/changed-validation.mjs github "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH" "$GITHUB_SHA" "$CHANGED_COMMANDS"
 
       - name: Collect mandatory dependency scan
         if: always() && steps.dependency-scan.outputs.scan-state != ''

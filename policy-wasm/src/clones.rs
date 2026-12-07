@@ -351,12 +351,13 @@ impl Classifier<'_> {
     }
 }
 
-pub fn classify(
+fn classify_report(
     root: &Path,
     scan_root: &Path,
     production: usize,
     testing: usize,
-) -> Result<(), Box<dyn Error>> {
+    input: impl io::Read,
+) -> Result<ClassifiedReport, Box<dyn Error>> {
     let thresholds = Thresholds::new(production, testing)?;
     let scan_path = scan_root.to_str().ok_or("scan root is not UTF-8")?;
     let scan = resolve(root, Some(root), scan_path)
@@ -370,8 +371,17 @@ pub fn classify(
         rust_cache: BTreeMap::new(),
         declarations_cache: BTreeMap::new(),
     };
-    let report = serde_json::from_reader(io::stdin().lock())?;
-    let result = classifier.apply(report);
+    let report = serde_json::from_reader(input)?;
+    Ok(classifier.apply(report))
+}
+
+pub fn classify(
+    root: &Path,
+    scan_root: &Path,
+    production: usize,
+    testing: usize,
+) -> Result<(), Box<dyn Error>> {
+    let result = classify_report(root, scan_root, production, testing, io::stdin().lock())?;
     let mut output = io::BufWriter::new(io::stdout().lock());
     serde_json::to_writer_pretty(&mut output, &result)?;
     output.write_all(b"\n")?;
@@ -413,3 +423,7 @@ mod tests {
         assert!(Thresholds::new(100, 99).is_err());
     }
 }
+
+#[cfg(all(test, not(target_os = "wasi")))]
+#[path = "../tests/native/clones.rs"]
+mod acceptance;

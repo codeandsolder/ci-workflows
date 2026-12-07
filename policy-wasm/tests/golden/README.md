@@ -15,13 +15,7 @@ scope-restricted scans, and preservation of unknown scanner fields.
 Rejected cases check malformed, non-hex, duplicated or inadequately explained
 exceptions and invalid threshold combinations.
 
-`node policy-wasm/clones.test.mjs policy-wasm/module.json` creates isolated
-source trees and invokes the **actual bundled Rust/WASI classifier** for each
-case. The resulting JSON is compared recursively against the literal
-snapshot. Supplemental native Node tests reject symlink escapes, enforce the
-mandatory gate's immutable scanner thresholds/exclusions and check complete
-consumer report structure. The same test runs on the freshly compiled WASI
-module, and on the bundled module across Linux, macOS and Windows.
+The native Rust test creates isolated source trees and invokes the real classifier directly for every case, comparing complete JSON results to the literal snapshots. The WASI boundary smoke retains representative success and rejection fixtures, filesystem escape checks and host report serialization. The native tests run once; only actual runtime boundaries are tested across operating systems.
 
 The separate `.github/scripts/test-clone-regression.sh` exercises the **real
 pinned doppelscan binary** against Git history, including renamed clones,

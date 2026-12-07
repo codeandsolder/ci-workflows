@@ -400,3 +400,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(all(test, not(target_os = "wasi")))]
+#[path = "../tests/native/concurrency.rs"]
+mod acceptance;

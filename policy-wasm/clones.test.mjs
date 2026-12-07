@@ -1,5 +1,4 @@
-// Frozen independent acceptance cases from the retired Python classifier.
-// Each case invokes the real compiled Rust/WASI policy, including host FS checks.
+// Thin WASI boundary checks; the complete frozen acceptance corpus runs in Rust.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, readFileSync, symlinkSync} from 'node:fs';
@@ -37,7 +36,9 @@ function report(...groups) {
     summary: {files: 1, groups: groups.length}};
 }
 
-for (const entry of golden.cases) {
+// The complete corpus runs natively. One success and one rejection exercise
+// the actual WASI JSON and error boundary for each host runtime.
+for (const entry of [golden.cases[0], golden.cases.find(entry => entry.error)]) {
   test('frozen clone policy: ' + entry.name, t => {
     const root = workspace(t, 'ci-policy-clones-');
     for (const [file, contents] of Object.entries(entry.files)) write(root, file, contents);

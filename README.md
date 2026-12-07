@@ -49,7 +49,7 @@ runner, not to build the caller's Java project.
 Public callers use GitHub-hosted Ubuntu; private callers use the registered
 `local-ci` Linux x64 pool, consistently with the existing Rust workflow.
 The shared source detector has independent Node regression tests, and
-[`source-quality-smoke.yml`](.github/workflows/source-quality-smoke.yml)
+[`provider-ci.yml`](.github/workflows/provider-ci.yml)
 executes the actual reusable analyzer on the provider's clean Java fixture.
 
 For additional languages, add an isolated quality module and corresponding
@@ -107,6 +107,29 @@ after preparation to validate the actual prepared source. Prefer structured
 Optional `command` is additional non-overlapping validation **after** strict
 scopes and authoritative tests; move test prerequisites to `prepare-command`.
 Do not repeat a Cargo check already covered by an identical Clippy scope.
+
+Use `changed-commands` for additional expensive checks whose inputs and
+checked-in outputs form discrete Git contracts. The input is a JSON array of
+named operations, each with a unique `name`, `command`, and `paths` array of
+literal repository-relative files or directories (not globs). List all source,
+generator, toolchain, manifest and generated-output
+paths affecting the check; workflow changes always qualify. Ordinary `command`,
+strict scopes and authoritative tests are never skipped by this operation.
+
+The hosted and local adapters execute the same tree-comparison implementation.
+Branch pushes use the immutable before commit; PRs use the first parent of the
+actual tested merge commit; merge groups use their immutable base. Explicit
+manual, scheduled and release qualification, or unavailable history, runs the
+check. Shallow hosted checkouts fetch the exact baseline when available. The
+local adapter requires its planner-provided immutable base and candidate. A
+command failure propagates normally, and no unknown comparison waives work.
+
+Example:
+
+```yaml
+changed-commands: |
+  [{"name":"schema","paths":["schema","scripts/generate-schema.sh","rust-toolchain.toml"],"command":"scripts/generate-schema.sh --check"}]
+```
 Advisory dependency reporting starts after mandatory preflight and overlaps
 strict compilation, authoritative tests, and custom validation on the same
 runner. Only remaining scanner time can extend successful CI; failed or
@@ -147,7 +170,7 @@ Call the composite **after** an existing successful strict Rust gate in the
 same job, using the same checkout and toolchain. No extra runner or source
 build is necessary. Use the JSON array `working-directories` for all distinct workspaces, and avoid
 running the scanner again for each feature/target configuration. The provider's
-`rust-dependency-quality-smoke.yml` validates all three scanners against an
+`provider-ci.yml` validates all three scanners against an
 intentionally unused path dependency and overlapping HTTP provider fixtures.
 For legacy Rust jobs without strict suites, set `dependency-directories` on
 one native Linux `rust-sccache.yml` job. If no suitable Rust job exists, call
@@ -219,7 +242,7 @@ do not require PR supersession. Test fixtures and the provider's own hosted
 check are the frozen, independently derived 56-case WASI fixtures in
 [policy-wasm/concurrency.test.mjs](policy-wasm/concurrency.test.mjs) and
 [policy-wasm/fixtures/concurrency.json](policy-wasm/fixtures/concurrency.json),
-with a standalone gate at .github/workflows/provider-checks.yml.
+with a standalone gate at .github/workflows/provider-ci.yml.
 No Python runtime is required for workflow cancellation tests.
 
 A workflow whose every invocation recomputes a *global snapshot* (for
@@ -443,7 +466,7 @@ jobs:
 
 The root config is the only file expected by this contract. Keep the normal product build, lint, test, cross-platform and release gates for PRs that change source, Cargo manifests/lockfiles, CI workflows or release configuration. For workflows without required check names, `pull_request.paths-ignore: [renovate.json]` can avoid launching an expensive product matrix on an exclusively config-only PR; any other modified file still causes it to run. If a required GitHub check would be skipped and left pending, use a job-level detection/skip strategy instead of filtering away that required workflow. Never use an empty JSON syntax check as a substitute for the actual Renovate validator.
 
-The provider's own [`sccache-smoke.yml`](.github/workflows/sccache-smoke.yml) runs its full Linux/ARM/macOS/Windows matrix only when shared sccache implementation, smoke fixtures, or the smoke workflow itself change; manual dispatch remains available. Renovate preset edits run the dedicated policy-invariants and upstream validator checks, without exercising unrelated cache platforms.
+The provider's own [`provider-ci.yml`](.github/workflows/provider-ci.yml) runs its full Linux/ARM/macOS/Windows matrix only when shared sccache implementation, smoke fixtures, or the smoke workflow itself change; manual dispatch remains available. Renovate preset edits run the dedicated policy-invariants and upstream validator checks, without exercising unrelated cache platforms.
 
 
 ## Rust sccache policy
@@ -620,7 +643,7 @@ Malformed thresholds, missing Git bases, malformed acceptance entries, and
 source files escaping the scan root fail closed. An all-zero first-push baseline
 is unsupported by this differential check; `merge_group` is supported.
 
-The [clone-regression-smoke.yml](.github/workflows/clone-regression-smoke.yml)
+The [provider-ci.yml](.github/workflows/provider-ci.yml)
 provider workflow tests the real binary and Git history, including exact and
 renamed clones, accepted changes, moves, test-only advisory findings, production
 copies inside tests, larger test clones, malformed configuration, and reviewed
@@ -785,7 +808,7 @@ are required. Stable or independently pinned release compatibility jobs stay sep
 
 ### Provider CI scheduling
 
-Provider policy tests share the portable-policy workflow and a single Linux build. Its WASI fixture suite runs against both the freshly built and checked-in bundle; Windows and macOS test the checked-in bundle. The same Linux job also exercises real quarantine transport and composite-action behavior. Provider workflow validation and toolchain/cache policy checks run together in provider-checks. Clone, language and Rust integration canaries use targeted inputs rather than triggering on unrelated policy fixtures or README edits. Reusable consumer workflows are unchanged.
+The provider has one authoritative validation workflow, with one immutable Git-tree classification for all suites. Compatible Linux checks share one checkout and runner; native Rust policy tests run once in the strict Rust job. The portable runtime smoke validates the freshly built and checked-in modules once per distinct binary. Hosted matrix/cache/artifact integration jobs are allocated only for their relevant input contracts. The single terminal gate verifies successful required jobs and exactly expected skips; reusable consumer interfaces remain unchanged.
 
 ### Fleet dependency reports
 
