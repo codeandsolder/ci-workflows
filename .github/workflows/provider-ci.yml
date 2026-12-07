@@ -23,6 +23,7 @@ jobs:
     outputs:
       clone-regression-smoke: ${{ steps.classify.outputs.clone-regression-smoke }}
       portable-policy: ${{ steps.classify.outputs.portable-policy }}
+      portable-runtime-smoke: ${{ steps.classify.outputs.portable-runtime-smoke }}
       provider-checks: ${{ steps.classify.outputs.provider-checks }}
       renovate-policy-check: ${{ steps.classify.outputs.renovate-policy-check }}
       rust-dependency-quality-smoke: ${{ steps.classify.outputs.rust-dependency-quality-smoke }}
@@ -371,6 +372,27 @@ jobs:
         if: always()
         uses: ./.github/actions/finalize-sccache
 
+  portable-runtime:
+    name: Wasmer runtime (${{ matrix.os }})
+    needs: selection
+    if: needs.selection.outputs.portable-runtime-smoke == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Execute bundled policy and compiler transport
+        shell: bash
+        run: |
+          bash policy-wasm/run.sh policy-wasm/module.json concurrency .
+          bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
+          bash scripts/nightly-toolchain.test.sh
+
   strict-rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@97cb85406fb66ee52ac420c90c1fa590139cc64a # ci-for-ci-security
     with:
@@ -621,7 +643,7 @@ jobs:
 
   terminal:
     name: Provider CI
-    needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle]
+    needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle, portable-runtime]
     if: ${{ always() }}
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
@@ -630,6 +652,7 @@ jobs:
         [
           ["selection","success"],
           ["tool-bundle","success"],
+          ["portable-runtime","${{ (needs.selection.outputs.portable-runtime-smoke == 'false') && 'skipped' || 'success' }}"],
           ["strict-rust","success"],
           ["clone-gate","${{ github.event_name == 'workflow_dispatch' && 'skipped' || 'success' }}"],
           ["renovate-validator","${{ (needs.selection.outputs.renovate-policy-check == 'false') && 'skipped' || 'success' }}"],

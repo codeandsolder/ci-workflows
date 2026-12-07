@@ -2,6 +2,8 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 module=$(realpath "${1:-$root/policy-wasm/module.json}")
+# Install the pinned runtime before replacing HTTP transport for the fixture.
+bash "$root/policy-wasm/wasmer.sh" >/dev/null
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/caller" "$scratch/provider" "$scratch/bin"

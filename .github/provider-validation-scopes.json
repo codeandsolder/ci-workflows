@@ -101,7 +101,11 @@
     "policy-wasm/src/toolchain.rs",
     "policy-wasm/src/cache.rs",
     "policy-wasm/src/quarantine.rs",
-    "policy-wasm/src/host/git_validation.rs"
+    "policy-wasm/src/host/git_validation.rs",
+    "policy-wasm/toolchain.sh",
+    "policy-wasm/host.sh",
+    "policy-wasm/host.json",
+    "policy-wasm/host-linux-x86_64.gz"
   ],
   "sccache-smoke": [
     ".github/actions/cargo-release-quarantine/**",
@@ -128,7 +132,11 @@
     "policy-wasm/src/toolchain.rs",
     "policy-wasm/src/cache.rs",
     "policy-wasm/src/quarantine.rs",
-    "policy-wasm/src/host/git_validation.rs"
+    "policy-wasm/src/host/git_validation.rs",
+    "policy-wasm/toolchain.sh",
+    "policy-wasm/host.sh",
+    "policy-wasm/host.json",
+    "policy-wasm/host-linux-x86_64.gz"
   ],
   "source-quality-smoke": [
     ".github/actions/detect-languages/**",
@@ -145,7 +153,10 @@
     "policy-wasm/src/host/language_quality.rs",
     "policy-wasm/host.sh",
     "policy-wasm/install-host.sh",
-    "policy-wasm/host*"
+    "policy-wasm/host*",
+    "policy-wasm/toolchain.sh",
+    "policy-wasm/host.json",
+    "policy-wasm/host-linux-x86_64.gz"
   ],
   "upstream-tracking-test": [
     ".github/actions/upstream-tracking/**",
@@ -157,5 +168,14 @@
     "policy-wasm/build-host.sh",
     "policy-wasm/package-host.sh",
     "policy-wasm/install-host.sh"
+  ],
+  "portable-runtime-smoke": [
+    "policy-wasm/wasmer.sh",
+    "policy-wasm/run.sh",
+    "policy-wasm/toolchain.sh",
+    "scripts/nightly-toolchain.test.sh",
+    "policy-wasm/module.json",
+    "policy-wasm/module.wasm.gz",
+    ".github/workflows/provider-ci.yml"
   ]
 }

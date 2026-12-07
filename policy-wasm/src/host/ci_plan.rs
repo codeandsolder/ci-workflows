@@ -110,7 +110,7 @@ fn field<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .ok_or_else(|| format!("Missing {key} in CI report").into())
 }
 
-pub(super) fn run(policy: &Policy, args: &[String]) -> Result<()> {
+pub fn run(policy: &Policy, args: &[String]) -> Result<()> {
     let (operation, input) = match args {
         [mode, base, head, branch] if mode == "plan" =>
             ("ci-plan", request(&policy.root, base, head, branch)?),

@@ -24,4 +24,17 @@ esac
 # Mount at its canonical host pathname so absolute source paths and symlink
 # targets have exactly the same identity inside the guest. The checkout is
 # the sole preopen; no host environment, networking or process capabilities.
-"$wasmer" run --offline --singlepass --volume "$root:$root" "$raw" -- "$policy" "$root" "$@"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # Wasmer parses the last colon as the host/guest separator. Supply
+        # native Windows host paths explicitly, and preserve the POSIX guest
+        # path rather than allowing MSYS to rewrite the WASI arguments.
+        host_root=$(cygpath -aw "$root")
+        host_module=$(cygpath -aw "$raw")
+        MSYS2_ARG_CONV_EXCL='*' "$wasmer" run --offline --singlepass \
+            --volume "$host_root:$root" "$host_module" -- "$policy" "$root" "$@"
+        ;;
+    *)
+        "$wasmer" run --offline --singlepass --volume "$root:$root" "$raw" -- "$policy" "$root" "$@"
+        ;;
+esac

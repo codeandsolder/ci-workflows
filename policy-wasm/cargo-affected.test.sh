@@ -27,7 +27,7 @@ plan() {
 }
 expect() {
     # GitHub outputs must encode the exact JSON value, with no truncation.
-    grep -Fx -- "$1=$2" "$scratch/outputs" >/dev/null
+    [[ $(awk -v key="$1=$2" '$0==key {print; exit}' "$scratch/outputs") == "$1=$2" ]]
 }
 reject() { if "$@" >/dev/null 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi; }
 base=$(commit initial)
