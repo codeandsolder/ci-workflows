@@ -5,6 +5,8 @@ runs:
   steps:
     - name: Install pinned actionlint
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" actionlint "$RUNNER_TEMP/actionlint"
     - name: Analyze tracked GitHub Actions workflows
       shell: bash

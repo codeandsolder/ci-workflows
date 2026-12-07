@@ -41,9 +41,14 @@ mkdir -p "$bundle_root"
     if [[ ! -s "$metadata" ]]; then
         tmp=$(mktemp "$bundle_root/.release.XXXXXXXX")
         trap 'rm -f -- "$tmp"' EXIT
-        curl --fail --silent --show-error --retry 3 --connect-timeout 15 --max-time 60 \
-            --proto '=https' --output "$tmp" \
-            "https://api.github.com/repos/codeandsolder/ci-workflows/releases/tags/ci-tools-$identity"
+        # Authenticated API requests avoid the small shared-IP anonymous quota
+        # on hosted runners. Local managed gh also supplies its scoped app token.
+        endpoint="repos/codeandsolder/ci-workflows/releases/tags/ci-tools-$identity"
+        if ! command -v gh >/dev/null || ! gh api "$endpoint" > "$tmp"; then
+            echo 'Authenticated release metadata unavailable; trying public metadata' >&2
+            curl --fail --silent --show-error --retry 3 --connect-timeout 15 --max-time 60 \
+                --proto '=https' --output "$tmp" "https://api.github.com/$endpoint"
+        fi
         jq -e --arg tag "ci-tools-$identity" '.tag_name==$tag and .draft==false and .immutable==true' "$tmp" >/dev/null
         mv -T "$tmp" "$metadata"
     fi
@@ -53,9 +58,13 @@ mkdir -p "$bundle_root"
     if [[ ! -f "$archive" ]] || ! check "$archive"; then
         tmp=$(mktemp "$bundle_root/.bundle.XXXXXXXX")
         trap 'rm -f -- "$tmp"' EXIT
-        curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+        if ! curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
             --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' \
-            --output "$tmp" "https://github.com/codeandsolder/ci-workflows/releases/download/ci-tools-$identity/ci-tools-linux-x86_64.tar.gz"
+            --output "$tmp" "https://github.com/codeandsolder/ci-workflows/releases/download/ci-tools-$identity/ci-tools-linux-x86_64.tar.gz"; then
+            echo 'Public asset download failed; trying authenticated GitHub download' >&2
+            gh release download "ci-tools-$identity" --repo codeandsolder/ci-workflows \
+                --pattern ci-tools-linux-x86_64.tar.gz --output "$tmp" --clobber
+        fi
         check "$tmp"
         mv -T "$tmp" "$archive"
     fi
