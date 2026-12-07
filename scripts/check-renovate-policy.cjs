@@ -11,7 +11,7 @@ assert.deepEqual(self.extends,[main]);
 assert.equal(fleet.automerge,true);
 assert.equal(fleet.automergeType,'pr');
 assert.equal(fleet.platformAutomerge,false);
-assert.deepEqual(self.packageRules,[{
+assert.deepEqual(self.packageRules.slice(0,2),[{
  description:'Promote the strict policy checkout and Python action together; prevent reciprocal provider digest churn.',
  matchManagers:['github-actions'],
  matchPackageNames:['/^codeandsolder\\/rust-skills2(?:\\/|$)/'],

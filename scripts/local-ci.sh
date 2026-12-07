@@ -10,6 +10,11 @@ skills_repo=$(realpath "$3")
 shared_repo=$(realpath "$4")
 shift 4
 native_context=''
+candidate_provider=false
+if [[ ${1:-} == --candidate-provider ]]; then
+    candidate_provider=true
+    shift
+fi
 if [[ ${1:-} == --native-context ]]; then
     [[ $# -ge 2 && $2 == /* ]] || { echo "absolute native context output required" >&2; exit 2; }
     native_context=$(realpath -m -- "$2")
@@ -70,6 +75,9 @@ materialize() {
 shared_checkout() {
     shared="$scratch/shared-$1"
     materialize "$shared_repo" "$1" "$shared"
+    if [[ $candidate_provider == true && $shared_repo == "$provider" && $1 == "$(git -C "$provider" rev-parse HEAD)" ]]; then
+        touch "$shared/.ci-tool-candidate"
+    fi
 }
 skills_checkout() {
     gate="$scratch/skills-$1"
@@ -100,12 +108,12 @@ quality_tool() {
     bash "$shared/languages/tools/install.sh" "$tool" "$scratch/tools/$ref/$tool"
 }
 dependencies() {
-    local directories=$1 dep="$shared/.github/actions/rust-dependency-quality" output binary
-    output=$(mktemp "$scratch/anoint-output.XXXXXXXX")
-    GITHUB_OUTPUT="$output" node "$dep/install-anoint.mjs"
-    binary=$(sed -n 's/^binary=//p' "$output")
-    [[ -x "$binary" ]]
-    DEPENDENCY_DIRECTORIES="$directories" DEPENDENCY_ANOINT_BINARY="$binary" node "$dep/run.mjs"
+    local directories=$1 dep="$shared/.github/actions/rust-dependency-quality" binary deny machete
+    binary=$(quality_tool cargo-anoint)
+    deny=$(quality_tool cargo-deny)
+    machete=$(quality_tool cargo-machete)
+    PATH="$(dirname "$deny"):$(dirname "$machete"):$PATH" DEPENDENCY_SCANNERS_INSTALLED=success \
+        DEPENDENCY_DIRECTORIES="$directories" DEPENDENCY_ANOINT_BINARY="$binary" node "$dep/run.mjs"
 }
 metadata_dependencies() (
     local channel

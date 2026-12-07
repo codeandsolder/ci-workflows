@@ -54,17 +54,22 @@ runs:
     - name: Install pinned Rust dependency scanners
       id: tools
       if: inputs.mode != 'finish'
-      uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+      shell: bash
       continue-on-error: true
-      with:
-        tool: cargo-deny@0.20.2,cargo-machete@0.10.1
+      run: |
+        tools="$GITHUB_ACTION_PATH/../../../languages/tools/install.sh"
+        bash "$tools" cargo-deny "$RUNNER_TEMP/ci-dependency-tools"
+        bash "$tools" cargo-machete "$RUNNER_TEMP/ci-dependency-tools"
+        printf '%s\n' "$RUNNER_TEMP/ci-dependency-tools" >> "$GITHUB_PATH"
 
     - name: Install checksum-pinned cargo-anoint
       id: anoint
       if: inputs.mode != 'finish'
       shell: bash
       continue-on-error: true
-      run: node "$GITHUB_ACTION_PATH/install-anoint.mjs"
+      run: |
+        binary=$(bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" cargo-anoint "$RUNNER_TEMP/ci-dependency-tools")
+        printf 'binary=%s\n' "$binary" >> "$GITHUB_OUTPUT"
 
     - name: Audit dependency health and consolidation
       if: always() && inputs.mode == 'run'

@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Build the release payload, or a single tool while validating a provider candidate.
+# The build recipe is the sole version owner; Renovate updates release tags and
+# their asset digests together, and tracks locked first-party Git inputs.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(cd "$here/../.." && pwd -P)
+mode=${1:?usage: build.sh --identity|--list|--info TOOL|--one TOOL DIRECTORY|--all DIRECTORY}
+shift
+if [[ $mode == --identity ]]; then
+    exec "$here/identity.sh"
+    exit
+fi
+selection=''
+destination=''
+case "$mode" in
+    --list) [[ $# == 0 ]] ;;
+    --info) [[ $# == 1 ]]; selection=$1 ;;
+    --one) [[ $# == 2 ]]; selection=$1; destination=$2 ;;
+    --all) [[ $# == 1 ]]; destination=$1 ;;
+    *) exit 2 ;;
+esac
+if [[ -n $destination ]]; then
+    [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'CI bundle requires Linux x86-64' >&2; exit 2; }
+    mkdir -p -- "$destination"
+    destination=$(realpath -- "$destination")
+fi
+found=false
+matches() { [[ $mode == --all || $selection == "$1" ]]; }
+release() {
+    local tool=$1 repository=$2 tag=$3 checksum=$4 asset=$5
+    shift 5
+    if [[ $mode == --list ]]; then printf '%s\n' "$tool"; return; fi
+    if ! matches "$tool"; then return; fi
+    found=true
+    if [[ $mode == --info ]]; then printf '%s\t%s\t%s\n' "$repository" "$tag" "$checksum"; return; fi
+    local version=${tag#v} member archive tmp executable entry basename
+    version=${version#oxlint_v}
+    version=${version#cargo-nextest-}
+    asset=${asset//\{tag\}/$tag}
+    asset=${asset//\{version\}/$version}
+    [[ $checksum =~ ^[0-9a-f]{64}$ && $asset != */* ]]
+    tmp=$(mktemp -d "$destination/.build.XXXXXXXX")
+    (
+        trap 'rm -rf -- "$tmp"' EXIT
+        archive="$tmp/$asset"
+        curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+            --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' \
+            --output "$archive" "https://github.com/$repository/releases/download/$tag/$asset"
+        printf '%s  %s\n' "$checksum" "$archive" | sha256sum --strict --check --status
+        for entry in "$@"; do
+            executable=${entry%%:*}
+            basename=${entry##*:}
+            case "$asset" in
+                *.tar.gz|*.tar.xz)
+                    # Extract exactly one regular executable by basename, never
+                    # unpack arbitrary paths or links into the destination.
+                    mapfile -t members < <(tar -tf "$archive" | awk -F/ -v name="$basename" '$NF == name')
+                    [[ ${#members[@]} == 1 ]] || { echo "Expected exactly one $basename in $asset" >&2; exit 1; }
+                    member=${members[0]}
+                    tar -xOf "$archive" -- "$member" > "$tmp/$executable"
+                    [[ -s "$tmp/$executable" ]]
+                    install -m 755 "$tmp/$executable" "$destination/$executable"
+                    ;;
+                *) [[ $# == 1 ]]; install -m 755 "$archive" "$destination/$executable" ;;
+            esac
+        done
+    )
+}
+git_tool() {
+    local tool=$1 repository=$2 branch=$3 revision=$4
+    if [[ $mode == --list ]]; then printf '%s\n' "$tool"; return; fi
+    if ! matches "$tool"; then return; fi
+    found=true
+    if [[ $mode == --info ]]; then printf '%s\t%s\t%s\n' "$repository" "$branch" "$revision"; return; fi
+    [[ $revision =~ ^[0-9a-f]{40}$ ]]
+    : "${RUSTC_WRAPPER:?mandatory managed sccache required to build CI tools}"
+    local tmp channel
+    channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$root/rust-toolchain.toml")
+    [[ $channel =~ ^nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+    tmp=$(mktemp -d "$destination/.build.XXXXXXXX")
+    (
+        trap 'rm -rf -- "$tmp"' EXIT
+        cargo "+$channel" install --locked --git "$repository" --rev "$revision" \
+            --root "$tmp/install" --target-dir "$tmp/target" "$tool" >&2
+        install -m 755 "$tmp/install/bin/$tool" "$destination/$tool"
+    )
+}
+release shellcheck koalaman/shellcheck v0.11.0 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 'shellcheck-{tag}.linux.x86_64.tar.xz' shellcheck
+release shfmt mvdan/sh v3.14.1 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf 'shfmt_{tag}_linux_amd64' shfmt
+release oxlint oxc-project/oxc oxlint_v1.95.0 180d51ffd469995f394ba379a4b6f73c55ddb98443df442e3e456951d874a5f1 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint:oxlint-x86_64-unknown-linux-gnu
+release actionlint rhysd/actionlint v1.7.12 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 'actionlint_{version}_linux_amd64.tar.gz' actionlint
+release cross cross-rs/cross v0.2.5 a486cefa6cb486971b97be321ea9dfc2e90c1979550295314a368f53fab6d588 'cross-x86_64-unknown-linux-musl.tar.gz' cross cross-util
+release cargo-nextest nextest-rs/nextest cargo-nextest-0.9.152 d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a '{tag}-x86_64-unknown-linux-gnu.tar.gz' cargo-nextest
+release cargo-llvm-cov taiki-e/cargo-llvm-cov v0.9.2 1e0ed5c64f11e9217f7b9d7c776b3125eab26f27d49313919c909881a2fc7cff 'cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz' cargo-llvm-cov
+release doppelscan CMaintz/doppelscan v0.9.0 e5d5abd63abfb74dddfc52d60d58144f402218aa49b3b6b6e610d1e3171f355f 'doppelscan-{tag}-x86_64-unknown-linux-gnu.tar.gz' doppelscan
+release cargo-deny EmbarkStudios/cargo-deny 0.20.2 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f 'cargo-deny-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-deny
+release cargo-machete bnjbvr/cargo-machete v0.10.1 785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5 'cargo-machete-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-machete
+git_tool cargo-anoint https://github.com/codeandsolder/cargo-anoint.git main 517ae74d8cac5d076acd2c512b3663bf0a5d94e1
+git_tool cargo-affected https://github.com/codeandsolder/cargo-affected.git main 18fedf22175d79aee4a57b71498f873a96e08f01
+
+if [[ $mode == --list ]]; then exit; fi
+[[ $found == true ]] || { echo "Unknown CI tool: $selection" >&2; exit 2; }
+if [[ $mode == --one ]]; then printf '%s\n' "$destination/$selection"; fi

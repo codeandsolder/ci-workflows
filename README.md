@@ -812,3 +812,16 @@ The provider has one authoritative validation workflow. It uses a single seven-d
 ### Fleet dependency reports
 
 Run `node scripts/fleet-dependency-report.mjs OWNER OUTPUT_DIRECTORY [REPOSITORY ...]` with an authenticated GitHub CLI. By default it inventories non-archived repositories whose primary language is Rust; explicit repository names allow focused checks. It prefers the newest usable default-branch scan and falls back to a pull-request scan, keeping workspace reports at one source revision. Public reports come from dependency-health artifacts; private reports and artifact-upload failures are recovered from job logs. The output `reports.json` includes the source run, branch, revision, workspace directory, raw findings, deduplicated counts, and unavailable reports. `latestCandidateSha` identifies newer CI without a usable scan; a zero is reported only for a valid scanner result. The inventory is bounded to recent workflow runs and the artifact API's latest page, so absence is not proof of no historical scan. Store this output outside the checkout.
+
+### Shared CI executable release
+
+The Linux x86-64 tool payload is assembled once per distinct source recipe
+(`languages/tools/build.sh`, packager, extraction contract, and dated Rust
+toolchain). Renovate manages the upstream release/tag and checksum pairs,
+Git-source revisions, and the cross container digest. The provider compiles
+first-party tools using mandatory sccache and verifies each executable.
+Successful main CI publishes an immutable `ci-tools-<recipe SHA256>` release,
+then a versioned provider release and advances `ci-release`. Consumers select
+the tool bundle from the exact provider checkout, not a mutable "latest" asset
+or a separate tool version list. Candidate provider validation explicitly
+builds its not-yet-published inputs; consumers never fall back to such a build.

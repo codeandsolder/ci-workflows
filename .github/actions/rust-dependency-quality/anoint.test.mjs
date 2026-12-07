@@ -1,8 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { anointGateFailure, parseAnointOutput, summarizeAnoint } from './anoint.mjs';
-import { releaseUrl, verifyBinary } from './install-anoint.mjs';
-import { createHash } from 'node:crypto';
 
 const overlap = { kind: 'CapabilityOverlap', current: 'wreq+reqwest', recommended: 'wreq', reason: 'Potential overlapping HTTP providers.', impact: 'Medium' };
 const preference = { kind: 'ModernAlternative', current: 'foo', recommended: 'bar', reason: 'Prefer maintained provider.', impact: 'Low' };
@@ -51,15 +49,6 @@ test('malicious custom rule text cannot add HTML or Markdown markup to the summa
   assert.ok(!text.includes('![image]'));
 });
 
-test('release URLs are commit-addressed and binary digest verification fails closed', () => {
-  const bytes = Buffer.from('test scanner');
-  const pin = { commit: 'a'.repeat(40), sha256: createHash('sha256').update(bytes).digest('hex') };
-  assert.equal(releaseUrl(pin), 'https://github.com/codeandsolder/cargo-anoint/releases/download/ci-' + pin.commit + '/cargo-anoint-linux-x86_64');
-  assert.doesNotThrow(() => verifyBinary(bytes, pin.sha256));
-  assert.throws(() => verifyBinary(Buffer.from('changed'), pin.sha256), /checksum mismatch/);
-  assert.throws(() => releaseUrl({ ...pin, commit: 'main' }), /Invalid pinned/);
-  assert.throws(() => releaseUrl({ ...pin, sha256: '' }), /Invalid pinned/);
-});
 
 
 test('member and workspace advisory overlaps remain distinct and visible', () => {

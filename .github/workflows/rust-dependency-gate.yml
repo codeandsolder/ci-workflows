@@ -36,6 +36,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/rust-dependency-quality
+            languages/tools
             .github/actions/resolve-rust-toolchain
             policy-wasm/bridge.mjs
             policy-wasm/run.mjs
