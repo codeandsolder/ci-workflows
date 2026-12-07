@@ -80,7 +80,7 @@ fn inspect(repo: &Value) -> Result<Vec<Value>> {
         }
         let id = workflow["id"].as_u64().ok_or("Missing workflow ID")?;
         let mut problems = Vec::new();
-        let scheduled = if let Ok(v) = api(&[
+        let scheduled = api(&[
             "api",
             "-X",
             "GET",
@@ -91,13 +91,15 @@ fn inspect(repo: &Value) -> Result<Vec<Value>> {
             &format!("branch={branch}"),
             "-f",
             "per_page=1",
-        ]) {
-            v["workflow_runs"][0].clone()
-        } else {
-            problems.push("Scheduled run API unavailable");
-            Value::Null
-        };
-        let observation = if let Ok(v) = raw(
+        ])
+        .map_or_else(
+            |_| {
+                problems.push("Scheduled run API unavailable");
+                Value::Null
+            },
+            |v| v["workflow_runs"][0].clone(),
+        );
+        let observation = raw(
             name,
             "observations.json",
             "automation/upstream-observations",
@@ -106,12 +108,11 @@ fn inspect(repo: &Value) -> Result<Vec<Value>> {
             Ok(serde_json::from_str::<Value>(
                 &s.ok_or("No observation branch")?,
             )?)
-        }) {
-            v
-        } else {
+        })
+        .unwrap_or_else(|_| {
             problems.push("Observation state API unavailable");
             Value::Null
-        };
+        });
         let attempt = match (
             observation["attemptRun"]["id"].as_u64(),
             observation["attemptRun"]["attempt"].as_u64(),
@@ -128,7 +129,7 @@ fn inspect(repo: &Value) -> Result<Vec<Value>> {
         } else {
             &scheduled["html_url"]
         };
-        found.push(json!({"repo":name,"path":path,"url":url.as_str().or(workflow["html_url"].as_str()),"problems":problems,"evidence":{"workflow":workflow,"scheduled":scheduled,"observation":observation,"attempt":attempt}}));
+        found.push(json!({"repo":name,"path":path,"url":url.as_str().or_else(|| workflow["html_url"].as_str()),"problems":problems,"evidence":{"workflow":workflow,"scheduled":scheduled,"observation":observation,"attempt":attempt}}));
     }
     if known && found.is_empty() {
         found.push(
@@ -137,7 +138,7 @@ fn inspect(repo: &Value) -> Result<Vec<Value>> {
     }
     Ok(found)
 }
-pub(super) fn run(policy: &Policy, args: &[String]) -> Result<()> {
+pub fn run(policy: &Policy, args: &[String]) -> Result<()> {
     let report = args == ["--report"];
     if !args.is_empty() && !report {
         return Err("Expected health [--report]".into());
