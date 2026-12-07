@@ -2,6 +2,14 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { commitId, eventBaseline, git, hasCommit, treeChanged } from './git-validation-scope.mjs';
 
+function hasControlCharacter(path) {
+  for (const character of path) {
+    const code = character.codePointAt(0);
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
 function parseOperations(source) {
   const operations = JSON.parse(source);
   if (!Array.isArray(operations) || operations.length === 0) {
@@ -21,7 +29,7 @@ function parseOperations(source) {
     if (typeof command !== 'string' || !command.trim()) throw new Error('Missing command for ' + name);
     if (!Array.isArray(paths) || paths.length === 0 || paths.some(path =>
       typeof path !== 'string' || path.length === 0 ||
-      /[\u0000-\u001f\u007f]/u.test(path) ||
+      hasControlCharacter(path) ||
       path.split('/').some(component => ['', '.', '..'].includes(component)))) {
       throw new Error('Expected a nonempty array of literal repository-relative files or directories for ' + name);
     }
