@@ -348,7 +348,7 @@ Use the shared `renovate-native-automerge` preset as a final extension after
 the existing shared fleet preset, only after installing the required CI rules.
 It changes the merge transport, not dependency eligibility or release age.
 Do not apply it to repositories whose GitHub plan cannot enforce rulesets,
-or to upstream-tracking forks until their direct publication path is compatible.
+or to upstream-tracking forks, which intentionally use direct rebases.
 
 For each repository, review every mandatory PR workflow, including native
 tests, quarantine and strict source validation. Establish an unconditional
@@ -854,48 +854,15 @@ issue when source changes or standalone build-input materialization are needed.
 Dry-run is the default. Scratch checkouts are removed on exit. Use the existing
 managed GitHub App credentials and the verified shared CI release scanner.
 
-## Restore exact-rebase upstream publication on protected forks
+## Exact-rebase upstream publication
 
-The shared tracker validates the exact rebased candidate, checks the mature
-upstream ancestry and reviewed CI tree, then atomically publishes it with an
-expected-base lease and an immutable `fork-history/<old-head>/<upstream>`
-tag. Ordinary contributors continue to use protected pull requests. The
-publisher needs its own repository-scoped identity because GitHub's branch
-rules prohibit direct rebases by the ordinary Actions token.
-
-Repository administrators perform one-time enrollment from an authenticated
-local `gh` session, not from a candidate workflow. The `upstream-publication`
-environment must use custom branch policies allowing only the repository's
-current default branch; it must not allow all protected branches or tags.
-The enrollment command creates one write deploy key named `Upstream publication`
-when no publisher identity exists, storing the matching private key only as
-the environment secret `UPSTREAM_PUBLISH_KEY`. Do not reuse this identity for
-other automation. Existing read-only deploy keys are fine, but GitHub ruleset
-deploy-key exceptions apply to **all** write deploy keys on that repository,
-so other write keys must be reconciled first. A partial identity is rejected.
-
-After configuring the environment, run from a reviewed provider checkout
-using the repository administrator's GitHub CLI authentication (with `ssh-keygen` installed):
-
-```bash
-node .github/actions/upstream-tracking/provision.mjs plan codeandsolder/btls-fast
-node .github/actions/upstream-tracking/provision.mjs apply codeandsolder/btls-fast
-```
-
-The plan is read-only and reports whether an identity must be created. The
-controller refuses missing administrator access, ambiguous credentials,
-changed protection or an incorrectly restricted environment. It preserves
-all existing branch rules, creates separate non-bypassable branch deletion
-protection and immutable archive tag update/deletion protection, verifies
-both rulesets, provisions the identity if needed, then grants the repository's sole write deploy key the publication exception. Temporary key files are
-removed even on failure. It is idempotent and accepts multiple enrolled
-repository names. The controller checks metadata, not private secret
-contents; the administrator must ensure the key and secret are a pair.
-See GitHub's [ruleset API](https://docs.github.com/en/rest/repos/rules) and
-[rule behavior](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
-
-After enrollment, dispatch the fork's default-branch tracker and inspect the
-observe, prepare, validate and publish stages. Only a successful publication
-of a real eligible candidate proves end-to-end enrollment; a no-op or a
-quarantined candidate does not. Do not remove the fork's required checks or
-relax the source quarantine to make this run green.
+Upstream-tracking forks intentionally have no default-branch protection that
+requires a pull request or prohibits non-fast-forward pushes. Their tracker
+validates the mature candidate before publishing the exact revision with an
+atomic expected-base lease and a fork-history archive. Only the publication
+job has repository contents write permission; preparation, generation and
+candidate validation remain read-only. The ordinary repository-scoped Actions
+token is sufficient. No publication deploy key, environment secret, ruleset
+exception or administrator enrollment is needed. Do not enroll tracking forks
+in native PR merge protection automation. First-party repositories retain
+normal branch protection.
