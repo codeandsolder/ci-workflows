@@ -34,6 +34,61 @@
       "groupSlug": "provider-ci-self-pins",
       "automerge": true,
       "automergeType": "pr"
+    },
+    {
+      "description": "Only the Oxlint release family contains the Oxlint executable",
+      "matchDatasources": [
+        "github-release-attachments"
+      ],
+      "matchPackageNames": [
+        "oxc-project/oxc"
+      ],
+      "allowedVersions": "/^oxlint_v\\d+\\.\\d+\\.\\d+$/"
+    },
+    {
+      "description": "Only Nextest releases contain the Nextest executable",
+      "matchDatasources": [
+        "github-release-attachments"
+      ],
+      "matchPackageNames": [
+        "nextest-rs/nextest"
+      ],
+      "allowedVersions": "/^cargo-nextest-\\d+\\.\\d+\\.\\d+$/"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^languages\\/tools\\/build\\.sh$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\r?\\n)release [a-z0-9-]+ (?<depName>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) (?<currentValue>[A-Za-z0-9_.-]+) (?<currentDigest>[a-f0-9]{64}) "
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "regex:^(?:v|oxlint_v|cargo-nextest-)?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^languages\\/tools\\/build\\.sh$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\r?\\n)git_tool (?<depName>[a-z0-9-]+) (?<packageName>https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\.git) (?<currentValue>[A-Za-z0-9_.-]+) (?<currentDigest>[a-f0-9]{40})(?:\\r?\\n|$)"
+      ],
+      "datasourceTemplate": "git-refs",
+      "versioningTemplate": "git"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github\\/workflows\\/renovate-config\\.yml$/"
+      ],
+      "matchStrings": [
+        "npx --yes --package=renovate@(?<currentValue>\\d+\\.\\d+\\.\\d+) "
+      ],
+      "depNameTemplate": "renovate",
+      "datasourceTemplate": "npm"
     }
   ]
 }

@@ -17,8 +17,8 @@ readonly -a excludes=(
   'node_modules/**' '**/node_modules/**'
   'target/**' '**/target/**'
 )
-if (( $# < 4 || $# > 5 )); then
-  fail "usage: $0 REPOSITORY REPORT_DIRECTORY BASE_SHA PR_HEAD_SHA [PINNED_ARCHIVE]"
+if [[ $# != 4 && ( $# != 5 || $5 != --candidate ) ]]; then
+  fail "usage: $0 REPOSITORY REPORT_DIRECTORY BASE_SHA PR_HEAD_SHA [--candidate]"
 fi
 root="$(cd "$1" && pwd -P)"
 mkdir -p "$2"
@@ -94,37 +94,12 @@ if [[ "$rust_only" == true ]]; then
   fi
 fi
 
-# Pin both release version and the SHA256 of its official archive.
-version="0.9.0"
-target="x86_64-unknown-linux-gnu"
-archive_sha256="e5d5abd63abfb74dddfc52d60d58144f402218aa49b3b6b6e610d1e3171f355f"
-# Each invocation extracts from the verified archive into its own scratch
-# directory. Fixture runs may reuse the same archive, never a caller binary.
-[[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] ||
-  fail "the shared binary is currently pinned for Linux x86_64"
-scratch="$(mktemp -d "$report_dir/clone-regression-tool.XXXXXXXX")"
-trap 'rm -rf -- "$scratch"' EXIT
-archive="${5:-$scratch/doppelscan.tar.gz}"
-if [[ ! -f "$archive" ]]; then
-  url="https://github.com/CMaintz/doppelscan/releases/download/v${version}/doppelscan-v${version}-${target}.tar.gz"
-  # Release redirects can fail with nonstandard HTTP errors (e.g. 618).
-  # Retrying this idempotent download is safe; the archive remains pinned.
-  curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
-    --retry-max-time 120 --connect-timeout 20 --max-time 120 \
-    "$url" --output "$scratch/download.tar.gz"
-  printf '%s  %s\n' "$archive_sha256" "$scratch/download.tar.gz" | sha256sum --check --status ||
-    fail "doppelscan release archive SHA256 mismatch"
-  mv -- "$scratch/download.tar.gz" "$archive"
-fi
-printf '%s  %s\n' "$archive_sha256" "$archive" | sha256sum --check --status ||
-  fail "doppelscan release archive SHA256 mismatch"
-tar -xzf "$archive" -C "$scratch" \
-  "doppelscan-v${version}-${target}/doppelscan"
-bin="$scratch/doppelscan-v${version}-${target}/doppelscan"
-
-[[ -x "$bin" ]] || fail "doppelscan is not executable: $bin"
-[[ "$("$bin" --version)" == "doppelscan $version" ]] ||
-  fail "unexpected doppelscan version; expected $version"
+# Use the same qualified release as every other shared tool.
+args=()
+if [[ $# == 5 ]]; then args+=(--candidate); fi
+bin=$(bash "$script_dir/../../languages/tools/install.sh" doppelscan "$report_dir/ci-tools" "${args[@]}") ||
+  fail "cannot install verified clone scanner"
+[[ -x "$bin" ]] || fail "doppelscan is not executable"
 
 scan_dir="$root"
 args=(check "$scan_dir" --no-config --min-tokens "$discovery"

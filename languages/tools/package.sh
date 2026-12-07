@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Produce one Linux tool bundle, containing exact source provenance and licenses.
+set -euo pipefail
+[[ $# == 1 ]] || { echo 'usage: package.sh OUTPUT_ARCHIVE' >&2; exit 2; }
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+output=$(realpath -m "$1")
+[[ ! -e $output && -d $(dirname "$output") ]]
+stage=$(mktemp -d "$(dirname "$output")/.ci-tool-package.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+mkdir "$stage/bin" "$stage/licenses"
+"$here/build.sh" --all "$stage/bin"
+identity=$("$here/build.sh" --identity)
+printf '%s\n' "$identity" > "$stage/recipe-id"
+printf '# CI tool bundle\n\nSource recipe: %s\n\n' "$identity" > "$stage/NOTICE.md"
+# Preserve the exact corresponding source locations and upstream notices
+# (including GPL ShellCheck source), instead of redistributing bare executables.
+while IFS= read -r tool; do
+    IFS=$'\t' read -r repo ref digest < <("$here/build.sh" --info "$tool")
+    if [[ $repo == https://github.com/* ]]; then
+        repo=${repo#https://github.com/}
+        repo=${repo%.git}
+        ref=$digest
+        printf -- '- %s: https://github.com/%s/tree/%s (built from source)\n' "$tool" "$repo" "$ref" >> "$stage/NOTICE.md"
+    else
+        printf -- '- %s: https://github.com/%s/releases/tag/%s (binary SHA-256 %s; corresponding source https://github.com/%s/tree/%s)\n' \
+            "$tool" "$repo" "$ref" "$digest" "$repo" "$ref" >> "$stage/NOTICE.md"
+    fi
+    mkdir "$stage/licenses/$tool"
+    files=$(gh api "repos/$repo/contents?ref=$ref" --jq '.[] | select(.type=="file" and (.name|test("^(license|copying|notice)([._-].*)?$";"i"))) | .name')
+    [[ -n $files ]]
+    while IFS= read -r file; do
+        [[ $file =~ ^[a-zA-Z0-9_.-]+$ ]]
+        gh api "repos/$repo/contents/$file?ref=$ref" --jq '.content' | base64 -d > "$stage/licenses/$tool/$file"
+        [[ -s "$stage/licenses/$tool/$file" ]]
+    done <<< "$files"
+done < <("$here/build.sh" --list)
+# Exercise every executable at least once on the ABI-floor runner.
+for tool in shellcheck shfmt oxlint actionlint doppelscan cargo-machete cross; do
+    "$stage/bin/$tool" --version >&2
+done
+"$stage/bin/cargo-nextest" nextest --version >&2
+"$stage/bin/cargo-llvm-cov" llvm-cov --version >&2
+"$stage/bin/cargo-deny" --version >&2
+"$stage/bin/cargo-anoint" anoint --help >/dev/null
+"$stage/bin/cargo-affected" affected --help >/dev/null
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+    -C "$stage" -cf - recipe-id NOTICE.md licenses bin | gzip -n > "$output"
+digest=$(sha256sum "$output" | cut -d' ' -f1)
+mkdir "$stage/verified"
+while IFS= read -r tool; do
+    "$here/extract.sh" "$output" "$digest" "$identity" "$tool" "$stage/verified"
+    cmp "$stage/bin/$tool" "$stage/verified/$tool"
+done < <("$here/build.sh" --list)
+cmp "$stage/bin/cross-util" "$stage/verified/cross-util"

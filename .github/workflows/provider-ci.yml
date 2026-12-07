@@ -177,7 +177,8 @@ jobs:
           test -f "$gate/.github/actions/actionlint-policy/action.yml"
           test -f "$gate/languages/actionlint/run.sh"
           test -f "$gate/languages/tools/install.sh"
-          test -f "$gate/languages/tools/pins.json"
+          test -f "$gate/languages/tools/build.sh"
+          test -f "$gate/rust-toolchain.toml"
           node "$gate/policy-wasm/run.mjs" "$gate/policy-wasm/module.json" concurrency "$GITHUB_WORKSPACE"
       - name: Verify real Renovate recheck CLI orchestration
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
@@ -546,9 +547,64 @@ jobs:
       rust-toolchain: "1.99.1"
       command: cargo +1.99.1 check --manifest-path smoke-cache/Cargo.toml
 
+  tool-bundle:
+    name: Validate release tool bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      identity: ${{ steps.recipe.outputs.identity }}
+      needed: ${{ steps.recipe.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Determine exact release identity
+        id: recipe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          identity=$(languages/tools/build.sh --identity)
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          if gh release view "ci-tools-$identity" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo needed=false >> "$GITHUB_OUTPUT"
+            languages/tools/install.sh actionlint "$RUNNER_TEMP/verified-tools" --published
+          else
+            echo needed=true >> "$GITHUB_OUTPUT"
+          fi
+      - run: bash languages/tools/test.sh
+      - uses: ./.github/actions/resolve-rust-toolchain
+        if: steps.recipe.outputs.needed == 'true'
+        id: compiler
+      - uses: ./.github/actions/install-rust-toolchain
+        if: steps.recipe.outputs.needed == 'true'
+        with:
+          toolchain: ${{ steps.compiler.outputs.channel }}
+          select: "true"
+      - uses: ./.github/actions/setup-sccache
+        if: steps.recipe.outputs.needed == 'true'
+        with:
+          rust-toolchain: ${{ steps.compiler.outputs.channel }}
+          rustflags: ""
+          cache-scope: provider-tool-bundle
+      - name: Assemble and verify release payload
+        if: steps.recipe.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: languages/tools/package.sh "$RUNNER_TEMP/ci-tools-linux-x86_64.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.recipe.outputs.needed == 'true'
+        with:
+          name: provider-tool-bundle
+          path: ${{ runner.temp }}/ci-tools-linux-x86_64.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+      - uses: ./.github/actions/finalize-sccache
+        if: always() && steps.recipe.outputs.needed == 'true'
+
   terminal:
     name: Provider CI
-    needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality]
+    needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle]
     if: ${{ always() }}
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
@@ -556,6 +612,7 @@ jobs:
       expected-results: |
         [
           ["selection","success"],
+          ["tool-bundle","success"],
           ["strict-rust","success"],
           ["clone-gate","${{ github.event_name == 'workflow_dispatch' && 'skipped' || 'success' }}"],
           ["renovate-validator","${{ (needs.selection.outputs.renovate-policy-check == 'false') && 'skipped' || 'success' }}"],
@@ -570,3 +627,49 @@ jobs:
           ["source-quality","success"],
           ["candidate-source-quality","${{ (needs.selection.outputs.source-quality-smoke == 'false') && 'skipped' || 'success' }}"]
         ]
+
+  publish-tool-bundle:
+    name: Publish validated shared CI release
+    needs: [terminal, tool-bundle]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: publish-ci-tool-bundle
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.tool-bundle.outputs.needed == 'true'
+        with:
+          name: provider-tool-bundle
+          path: ${{ runner.temp }}/provider-tool-bundle
+      - name: Publish immutable release and promote exact provider revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECIPE: ${{ needs.tool-bundle.outputs.identity }}
+        run: |
+          set -euo pipefail
+          [[ "$RECIPE" =~ ^[0-9a-f]{64}$ ]]
+          bundle="ci-tools-$RECIPE"
+          asset=ci-tools-linux-x86_64.tar.gz
+          if ! gh release view "$bundle" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            file="$RUNNER_TEMP/provider-tool-bundle/$asset"
+            test -s "$file"
+            gh release create "$bundle" "$file" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "Shared CI tools $RECIPE" \
+              --notes "Validated tool bundle for provider $GITHUB_SHA." --latest=false
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$bundle" | \
+            jq -e --arg asset "$asset" '.immutable == true and .draft == false and ([.assets[] | select(.name == $asset and (.digest | test("^sha256:[0-9a-f]{64}$")))] | length == 1)'
+          # Never publish a newer version pointing to an older main snapshot.
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) != "$GITHUB_SHA" ]]; then
+            exit 0
+          fi
+          tag="v0.0.$GITHUB_RUN_NUMBER"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Shared CI $tag" --notes "Validated tool bundle: $bundle."
+          fi

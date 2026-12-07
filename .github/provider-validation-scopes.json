@@ -5,7 +5,8 @@
     ".github/scripts/run-clone-regression.sh",
     ".github/scripts/test-clone-regression.sh",
     ".github/workflows/clone-regression.yml",
-    "policy-wasm/**"
+    "policy-wasm/**",
+    "languages/tools/**"
   ],
   "portable-policy": [
     ".gitattributes",
@@ -74,10 +75,12 @@
     "renovate-native-automerge.json",
     "scripts/native-renovate-automerge*.mjs",
     "scripts/check-renovate-policy.cjs",
-    ".github/workflows/renovate-config.yml"
+    ".github/workflows/renovate-config.yml",
+    "languages/tools/**"
   ],
   "rust-dependency-quality-smoke": [
-    ".github/actions/rust-dependency-quality/**"
+    ".github/actions/rust-dependency-quality/**",
+    "languages/tools/**"
   ],
   "rust-test-impact-smoke": [
     ".github/actions/cargo-release-quarantine/**",
@@ -140,7 +143,8 @@
     ".github/actions/shell-quality/**",
     ".github/workflows/source-quality*.yml",
     "languages/**",
-    "rust-toolchain.toml"
+    "rust-toolchain.toml",
+    "languages/tools/**"
   ],
   "upstream-tracking-test": [
     ".github/actions/upstream-tracking/**",
