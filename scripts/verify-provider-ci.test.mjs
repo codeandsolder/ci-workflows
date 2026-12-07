@@ -28,3 +28,28 @@ test('advancing the approval branch keeps older approved pins usable but exclude
   assert.throws(() => verifyPin(workflow(b).replaceAll('# ci-for-ci', '# main'), history, approved, now), /track ci-for-ci/);
   assert.throws(() => verifyPin(workflow(b), [], approved, now), /first-parent/);
 });
+
+test('security-only overlay preserves the aged provider and cannot alter unrelated jobs', () => {
+  const overlay = 'd'.repeat(40);
+  const securityPolicy = '8de5c29b43d0dca1c58ee0753911a234bf6717ca';
+  const candidate = workflow(overlay, b).replace('# ci-for-ci', '# ci-for-ci-security');
+  const original = 'uses: ./.ci-workflows/.github/actions/cargo-release-quarantine';
+  const evidence = {
+    parents: [b],
+    paths: ['.github/workflows/rust-sccache.yml'],
+    before: original,
+    after: 'uses: codeandsolder/ci-workflows/.github/actions/cargo-release-quarantine@' + securityPolicy,
+  };
+  const main = [...history, {sha: securityPolicy, time: now}];
+  assert.equal(verifyPin(candidate, main, approved, now, () => evidence), b);
+  for (const invalid of [
+    {...evidence, parents: [a]},
+    {...evidence, paths: [...evidence.paths, 'Cargo.lock']},
+    {...evidence, after: evidence.after + '\ncontinue-on-error: true'},
+    {...evidence, after: original},
+  ]) {
+    assert.throws(() => verifyPin(candidate, main, approved, now, () => invalid), /only the pinned quarantine/);
+  }
+  assert.throws(() => verifyPin(candidate, history, approved, now, () => evidence), /only the pinned quarantine/);
+  assert.throws(() => verifyPin(candidate.replace(b, a), main, approved, now, () => evidence), /quarantine/);
+});
