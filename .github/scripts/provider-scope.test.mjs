@@ -128,6 +128,8 @@ test('provider smoke selection includes shared runtime and policy dependencies',
 const changedValidation = fileURLToPath(new URL('./changed-validation.mjs', import.meta.url));
 const qualifyCommand = 'printf "QUALIFIED\\n"';
 
+const operations = (paths, command) => JSON.stringify([{name: "test", paths, command}]);
+
 function validation(root, args, expected, status = 0) {
   const result = spawnSync(process.execPath, [changedValidation, ...args], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, status, result.stdout + result.stderr);
@@ -137,29 +139,29 @@ function validation(root, args, expected, status = 0) {
 
 test('path-scoped command uses exact trees, literal files and directories', t => {
   const { root, git, write, commit, base } = fixture(t);
-  const scope = JSON.stringify(['src', 'literal*name']);
+  const scope = ['src', 'literal*name'];
   write('README.md', 'doc only\n');
   const docs = commit('docs');
-  validation(root, ['commits', base, docs, scope, qualifyCommand], false);
+  validation(root, ['commits', base, docs, operations(scope, qualifyCommand)], false);
   write('literalXname', 'not a glob match\n');
   const unrelated = commit('unrelated');
-  validation(root, ['commits', base, unrelated, scope, qualifyCommand], false);
+  validation(root, ['commits', base, unrelated, operations(scope, qualifyCommand)], false);
   write('literal*name', 'literal filename\n');
   const literal = commit('literal');
-  validation(root, ['commits', unrelated, literal, scope, qualifyCommand], true);
+  validation(root, ['commits', unrelated, literal, operations(scope, qualifyCommand)], true);
   write('README.md', 'another unrelated commit\n');
   const later = commit('later');
-  validation(root, ['commits', unrelated, later, scope, qualifyCommand], true);
-  validation(root, ['commits', literal, later, scope, qualifyCommand], false);
+  validation(root, ['commits', unrelated, later, operations(scope, qualifyCommand)], true);
+  validation(root, ['commits', literal, later, operations(scope, qualifyCommand)], false);
   git('mv', 'src/nested/code.rs', 'retired.rs');
   const moved = commit('move out of scope');
-  validation(root, ['commits', later, moved, scope, qualifyCommand], true);
+  validation(root, ['commits', later, moved, operations(scope, qualifyCommand)], true);
   git('rm', 'literal*name');
   const deleted = commit('delete scoped input');
-  validation(root, ['commits', moved, deleted, scope, qualifyCommand], true);
+  validation(root, ['commits', moved, deleted, operations(scope, qualifyCommand)], true);
   write('.github/workflows/check.yml', 'changed contract\n');
   const workflow = commit('workflow change');
-  validation(root, ['commits', deleted, workflow, scope, qualifyCommand], true);
+  validation(root, ['commits', deleted, workflow, operations(scope, qualifyCommand)], true);
 });
 
 test('hosted path-scoped operation uses tested PR merge parent even in shallow checkout', t => {
@@ -178,13 +180,13 @@ test('hosted path-scoped operation uses tested PR merge parent even in shallow c
   const repo = join(shallow, 'repo');
   const eventFile = join(shallow, 'event.json');
   writeFileSync(eventFile, JSON.stringify({pull_request: {base: {sha: base}}}));
-  const scope = '["src"]';
+  const scope = ['src'];
   // This fetches the actual immutable first parent, not the stale event base.
-  validation(repo, ['github', 'pull_request', eventFile, head, scope, qualifyCommand], false);
+  validation(repo, ['github', 'pull_request', eventFile, head, operations(scope, qualifyCommand)], false);
   writeFileSync(eventFile, JSON.stringify({merge_group: {base_sha: main}}));
-  validation(repo, ['github', 'merge_group', eventFile, head, scope, qualifyCommand], false);
+  validation(repo, ['github', 'merge_group', eventFile, head, operations(scope, qualifyCommand)], false);
   writeFileSync(eventFile, JSON.stringify({before: base, ref: 'refs/heads/main'}));
-  validation(repo, ['github', 'push', eventFile, head, scope, qualifyCommand], true);
+  validation(repo, ['github', 'push', eventFile, head, operations(scope, qualifyCommand)], true);
   // A PR restoring the old content is still a change relative to the tested
   // parent, even if a stale API base has exactly the restored content.
   git('switch', '-qc', 'revert');
@@ -193,7 +195,7 @@ test('hosted path-scoped operation uses tested PR merge parent even in shallow c
   git('switch', '-q', 'main');
   git('merge', '-q', '--no-ff', 'revert', '-m', 'merge restoration');
   writeFileSync(eventFile, JSON.stringify({pull_request: {base: {sha: base}}}));
-  validation(root, ['github', 'pull_request', eventFile, git('rev-parse', 'HEAD'), scope, qualifyCommand], true);
+  validation(root, ['github', 'pull_request', eventFile, git('rev-parse', 'HEAD'), operations(scope, qualifyCommand)], true);
 });
 
 test('explicit or unavailable hosted history qualifies, invalid local context fails', t => {
@@ -201,7 +203,7 @@ test('explicit or unavailable hosted history qualifies, invalid local context fa
   const eventDir = mkdtempSync(join(tmpdir(), 'scoped-event-'));
   t.after(() => rmSync(eventDir, { recursive: true, force: true }));
   const eventFile = join(eventDir, 'event.json');
-  const scope = '["src"]';
+  const scope = ['src'];
   for (const [event, payload] of [
     ['workflow_dispatch', {before: base}],
     ['schedule', {before: base}],
@@ -213,10 +215,10 @@ test('explicit or unavailable hosted history qualifies, invalid local context fa
     ['push', {before: '1'.repeat(40), ref: 'refs/heads/main'}],
   ]) {
     writeFileSync(eventFile, JSON.stringify(payload));
-    validation(root, ['github', event, eventFile, base, scope, qualifyCommand], true);
+    validation(root, ['github', event, eventFile, base, operations(scope, qualifyCommand)], true);
   }
-  validation(root, ['commits', '1'.repeat(40), base, scope, qualifyCommand], false, 2);
-  validation(root, ['commits', base, '1'.repeat(40), scope, qualifyCommand], false, 2);
+  validation(root, ['commits', '1'.repeat(40), base, operations(scope, qualifyCommand)], false, 2);
+  validation(root, ['commits', base, '1'.repeat(40), operations(scope, qualifyCommand)], false, 2);
 });
 
 test('path-scoped validation rejects malformed contracts and propagates command failure', t => {
@@ -224,9 +226,24 @@ test('path-scoped validation rejects malformed contracts and propagates command 
   write('src/nested/code.rs', 'changed\n');
   const head = commit('changed data');
   for (const paths of ['', '[]', '{}', '[""]', '["/absolute"]', '["src/../other"]', '["./src"]', '["src/"]', '["a\\u0000b"]', '[null]', 'invalid']) {
-    validation(root, ['commits', base, head, paths, qualifyCommand], false, 2);
+    validation(root, ['commits', base, head, paths === 'invalid' ? paths : operations(JSON.parse(paths || 'null'), qualifyCommand)], false, 2);
   }
-  validation(root, ['commits', base, head, '["src"]', ''], false, 2);
-  validation(root, ['commits', base, head, '["src"]', 'exit 7'], false, 7);
-  validation(root, ['commits', base, head, '["src"]', 'false | true'], false, 1);
+  validation(root, ['commits', base, head, operations(['src'], '')], false, 2);
+  validation(root, ['commits', base, head, operations(['src'], 'exit 7')], false, 7);
+  validation(root, ['commits', base, head, operations(['src'], 'false | true')], false, 1);
+});
+
+test('multiple independent operations share one baseline without running unaffected checks', t => {
+  const { root, write, commit, base } = fixture(t);
+  write('src/nested/code.rs', 'changed\n');
+  const head = commit('one changed input');
+  const selected = [
+    {name: 'docs', paths: ['README.md'], command: 'exit 91'},
+    {name: 'source', paths: ['src'], command: qualifyCommand},
+  ];
+  validation(root, ['commits', base, head, JSON.stringify(selected)], true);
+  const duplicate = [...selected, {...selected[1]}];
+  validation(root, ['commits', base, head, JSON.stringify(duplicate)], false, 2);
+  validation(root, ['commits', base, head, JSON.stringify([{...selected[1], typo: 1}])], false, 2);
+  validation(root, ['commits', base, head, '[]'], false, 2);
 });

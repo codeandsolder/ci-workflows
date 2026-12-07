@@ -31,8 +31,8 @@ jobs:
       node-version: "26.13.1"
       # Repeated explicit/default component requests must not race in rustup.
       rust-components: "clippy rustfmt clippy"
-      changed-command-paths: '["smoke-cache"]'
-      changed-command: test -S "$SCCACHE_SERVER_UDS"; printf 'Scoped validation ran\n'
+      changed-commands: |
+        [{"name":"cache-socket","paths":["smoke-cache"],"command":"test -S \"$SCCACHE_SERVER_UDS\""}]
       command: |
         # A nested checkout inside the caller must never appear as untracked
         # packaging input (cargo package rejects dirty source trees).

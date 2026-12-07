@@ -108,10 +108,11 @@ Optional `command` is additional non-overlapping validation **after** strict
 scopes and authoritative tests; move test prerequisites to `prepare-command`.
 Do not repeat a Cargo check already covered by an identical Clippy scope.
 
-Use `changed-command` with `changed-command-paths` for additional expensive
-verification whose inputs and checked-in outputs form a discrete Git contract.
-The latter is a JSON array of literal repository-relative files or directories
-(not globs). List all source, generator, toolchain, manifest and generated-output
+Use `changed-commands` for additional expensive checks whose inputs and
+checked-in outputs form discrete Git contracts. The input is a JSON array of
+named operations, each with a unique `name`, `command`, and `paths` array of
+literal repository-relative files or directories (not globs). List all source,
+generator, toolchain, manifest and generated-output
 paths affecting the check; workflow changes always qualify. Ordinary `command`,
 strict scopes and authoritative tests are never skipped by this operation.
 
@@ -126,8 +127,8 @@ command failure propagates normally, and no unknown comparison waives work.
 Example:
 
 ```yaml
-changed-command-paths: '["schema","scripts/generate-schema.sh","rust-toolchain.toml"]'
-changed-command: scripts/generate-schema.sh --check
+changed-commands: |
+  [{"name":"schema","paths":["schema","scripts/generate-schema.sh","rust-toolchain.toml"],"command":"scripts/generate-schema.sh --check"}]
 ```
 Advisory dependency reporting starts after mandatory preflight and overlaps
 strict compilation, authoritative tests, and custom validation on the same

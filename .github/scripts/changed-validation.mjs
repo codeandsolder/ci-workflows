@@ -2,21 +2,41 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { commitId, eventBaseline, git, hasCommit, treeChanged } from './git-validation-scope.mjs';
 
+function parseOperations(source) {
+  const operations = JSON.parse(source);
+  if (!Array.isArray(operations) || operations.length === 0) {
+    throw new Error('Expected a nonempty array of path-scoped commands');
+  }
+  const names = new Set();
+  for (const operation of operations) {
+    if (!operation || typeof operation !== 'object' || Array.isArray(operation) ||
+        Object.keys(operation).sort().join(',') !== 'command,name,paths') {
+      throw new Error('Each operation requires exactly name, paths and command');
+    }
+    const { name, paths, command } = operation;
+    if (typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/u.test(name) || names.has(name)) {
+      throw new Error('Expected a unique operation name');
+    }
+    names.add(name);
+    if (typeof command !== 'string' || !command.trim()) throw new Error('Missing command for ' + name);
+    if (!Array.isArray(paths) || paths.length === 0 || paths.some(path =>
+      typeof path !== 'string' || path.length === 0 ||
+      /[\u0000-\u001f\u007f]/u.test(path) ||
+      path.split('/').some(component => ['', '.', '..'].includes(component)))) {
+      throw new Error('Expected a nonempty array of literal repository-relative files or directories for ' + name);
+    }
+  }
+  return operations;
+}
+
 function run(args) {
   const [mode, ...rest] = args;
   const github = mode === 'github';
-  if (!(github && rest.length === 5 || mode === 'commits' && rest.length === 4)) {
-    throw new Error('Expected github EVENT EVENT_FILE HEAD PATHS_JSON COMMAND or commits BASE HEAD PATHS_JSON COMMAND');
+  if (!(github && rest.length === 4 || mode === 'commits' && rest.length === 3)) {
+    throw new Error('Expected github EVENT EVENT_FILE HEAD OPERATIONS_JSON or commits BASE HEAD OPERATIONS_JSON');
   }
-  const [head, pathsJson, command] = rest.slice(-3);
-  if (!pathsJson || !command.trim()) throw new Error('Both changed-command and changed-command-paths are required');
-  const paths = JSON.parse(pathsJson);
-  if (!Array.isArray(paths) || paths.length === 0 || paths.some(path =>
-    typeof path !== 'string' || path.length === 0 ||
-    /[\u0000-\u001f\u007f]/u.test(path) ||
-    path.split('/').some(component => ['', '.', '..'].includes(component)))) {
-    throw new Error('Expected a nonempty array of literal repository-relative files or directories');
-  }
+  const [head, operationsJson] = rest.slice(-2);
+  const operations = parseOperations(operationsJson);
   const rootResult = git(process.cwd(), 'rev-parse', '--show-toplevel');
   if (rootResult.status !== 0) throw new Error('Repository root unavailable');
   const root = rootResult.stdout.trimEnd();
@@ -34,19 +54,23 @@ function run(args) {
     if (fetch.status !== 0) console.warn('Path-scoped validation: baseline fetch unavailable; qualifying fully');
   }
   if (!github && !hasCommit(root, base)) throw new Error('Local baseline must be an immutable commit');
-  // A changed workflow can alter both the command and its declared scope.
-  const pathspecs = [...new Set([...paths, '.github/workflows'])].map(path => ':(top,literal)' + path);
-  const changed = treeChanged(root, base, head, pathspecs);
-  if (changed === false) {
-    console.log('Path-scoped validation: unchanged contract (' + base + ' -> ' + head + ')');
-    return 0;
+  for (const { name, paths, command } of operations) {
+    // A changed workflow can alter both the command and its declared scope.
+    const pathspecs = [...new Set([...paths, '.github/workflows'])].map(path => ':(top,literal)' + path);
+    const changed = treeChanged(root, base, head, pathspecs);
+    const prefix = 'Path-scoped validation [' + name + ']: ';
+    if (changed === false) {
+      console.log(prefix + 'unchanged contract (' + base + ' -> ' + head + ')');
+      continue;
+    }
+    if (changed === true) console.log(prefix + 'changed contract (' + base + ' -> ' + head + ')');
+    else console.log(prefix + 'explicit qualification or unavailable comparison');
+    const result = spawnSync('bash', ['-euo', 'pipefail', '-c', command], { cwd: root, stdio: 'inherit' });
+    if (result.error) throw result.error;
+    if (result.status === null) throw new Error('Validation interrupted: ' + result.signal);
+    if (result.status !== 0) return result.status;
   }
-  if (changed === true) console.log('Path-scoped validation: changed contract (' + base + ' -> ' + head + ')');
-  else console.log('Path-scoped validation: explicit qualification or unavailable comparison');
-  const result = spawnSync('bash', ['-euo', 'pipefail', '-c', command], { cwd: root, stdio: 'inherit' });
-  if (result.error) throw result.error;
-  if (result.status === null) throw new Error('Validation interrupted: ' + result.signal);
-  return result.status;
+  return 0;
 }
 
 try {

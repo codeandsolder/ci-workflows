@@ -89,8 +89,7 @@ jobs:
       rust-components: "clippy rustfmt"
       dependency-directories: '["."]'
       command: test "\$SCCACHE_BIN" = "\$RUSTC_WRAPPER"; echo second-native-job-executed
-      changed-command-paths: '["README.md"]'
-      changed-command: echo scoped-native-job-executed
+      changed-commands: '[{"name":"scope","paths":["README.md"],"command":"echo scoped-native-job-executed"}]'
   gate:
     if: \${{ always() }}
     needs: [rust, rust-second]
@@ -154,8 +153,7 @@ jobs:
   rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
     with:
-      changed-command-paths: '["src"]'
-      changed-command: exit 37
+      changed-commands: '[{"name":"scope","paths":["src"],"command":"exit 37"}]'
 YAML
     git add .github/workflows/unconventional.yaml
     git commit -qm scoped-workflow
@@ -164,7 +162,7 @@ YAML
     git add README.md
     git commit -qm scoped-docs
     bash "$provider/scripts/local-ci.sh" "$scoped_base" main "$skills_repo" "$provider" rust-sccache >"$tmp/scoped-skip.log" 2>&1 || { cat "$tmp/scoped-skip.log"; exit 1; }
-    [[ $(<"$tmp/scoped-skip.log") == *'Path-scoped validation: unchanged contract'* ]]
+    [[ $(<"$tmp/scoped-skip.log") == *'Path-scoped validation [scope]: unchanged contract'* ]]
     # Distinct native configurations cannot produce one focused context.
     cat >.github/workflows/unconventional.yaml <<YAML
 name: Conflicting native context

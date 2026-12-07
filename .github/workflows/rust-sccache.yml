@@ -13,13 +13,8 @@ on:
         required: false
         type: string
         default: ""
-      changed-command:
-        description: Additional validation only when the declared Git tree contract changes or on explicit qualification
-        required: false
-        type: string
-        default: ""
-      changed-command-paths:
-        description: Nonempty JSON array of literal repository-relative files or directories for changed-command; workflow changes always qualify
+      changed-commands:
+        description: JSON array of named additional commands with literal repository-relative input/output paths; qualify on contract changes or explicit validation
         required: false
         type: string
         default: ""
@@ -575,14 +570,13 @@ jobs:
           ${{ inputs.command }}
 
       - name: Run path-scoped caller validation
-        if: inputs.changed-command != '' || inputs.changed-command-paths != ''
+        if: inputs.changed-commands != ''
         shell: bash
         env:
-          CHANGED_COMMAND: ${{ inputs.changed-command }}
-          CHANGED_COMMAND_PATHS: ${{ inputs.changed-command-paths }}
+          CHANGED_COMMANDS: ${{ inputs.changed-commands }}
         run: |
           set -euo pipefail
-          node .ci-workflows/.github/scripts/changed-validation.mjs github "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH" "$GITHUB_SHA" "$CHANGED_COMMAND_PATHS" "$CHANGED_COMMAND"
+          node .ci-workflows/.github/scripts/changed-validation.mjs github "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH" "$GITHUB_SHA" "$CHANGED_COMMANDS"
 
       - name: Collect mandatory dependency scan
         if: always() && steps.dependency-scan.outputs.scan-state != ''
