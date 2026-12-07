@@ -34,7 +34,7 @@ fi
 [[ ${#repos[@]} -gt 0 ]]
 # Fail before creating any checkout if the supplied scanner cannot audit exact
 # lockfiles, including generated and non-workspace locks.
-"$scanner" anoint --help | rg -- '--lockfile' >/dev/null
+[[ $("$scanner" anoint --help) == *--lockfile* ]]
 run=$(mktemp -d "$scratch/security-repair.XXXXXXXX")
 trap 'rm -rf -- "$run"' EXIT
 # A shared advisory report is considered complete only with an explicit

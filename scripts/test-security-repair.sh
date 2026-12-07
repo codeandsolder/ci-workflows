@@ -48,7 +48,7 @@ case "$2" in
     --help) echo --lockfile ;;
     --security-only)
         [[ $3 == --lockfile ]]
-        if rg -q '# vulnerable' "$4"; then
+        if [[ $(cat "$4") == *'# vulnerable'* ]]; then
             printf '%s\n' '{"status":"complete","checked":1,"findings":[{"crate_name":"fixture","version":"1.0.0","advisories":[{"id":"OSV-TEST","informational":null}]}]}'
         else
             printf '%s\n' '{"status":"complete","checked":1,"findings":[]}'
@@ -63,15 +63,15 @@ MOCK
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH"
 "$here/security-repair.sh" "$tmp/bin/scanner" "$tmp/scratch" codeandsolder/security-fixture > "$tmp/dry.log"
-rg -q '2 tracked lockfiles; 2 affected' "$tmp/dry.log"
+[[ $(cat "$tmp/dry.log") == *'2 tracked lockfiles; 2 affected'* ]]
 [[ ! -e "$tmp/actions" ]]
 "$here/security-repair.sh" "$tmp/bin/scanner" "$tmp/scratch" --apply codeandsolder/security-fixture > "$tmp/apply.log"
-rg -q 'Created 1 verified repair PR' "$tmp/apply.log"
+[[ $(cat "$tmp/apply.log") == *'Created 1 verified repair PR'* ]]
 [[ $(cat "$tmp/actions") == $'issue\npr\nautomerge' ]]
 branch=$(git --git-dir="$tmp/remote.git" for-each-ref --format='%(refname)' refs/heads/automation)
 [[ -n $branch ]]
 [[ $(git --git-dir="$tmp/remote.git" diff --name-only main "$branch") == Cargo.lock ]]
-git --git-dir="$tmp/remote.git" show "$branch:Cargo.lock" | rg -q '# fixed'
-git --git-dir="$tmp/remote.git" show "$branch:imported/Cargo.lock" | rg -q '# vulnerable'
+[[ $(git --git-dir="$tmp/remote.git" show "$branch:Cargo.lock") == *'# fixed'* ]]
+[[ $(git --git-dir="$tmp/remote.git" show "$branch:imported/Cargo.lock") == *'# vulnerable'* ]]
 [[ -z $(find "$tmp/scratch" -mindepth 1 -print -quit) ]]
 echo 'Fleet security repair: dry run, exact standalone audit, verified partial fix, issue, CI-gated PR and cleanup passed.'
