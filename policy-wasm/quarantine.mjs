@@ -205,21 +205,27 @@ async function securityExemptions(module, root, snapshot, young, request) {
   });
   const names = new Set(young.map(pkg => pkg.name));
   const workspaces = Object.keys(snapshot.after).map(file => ({
+    new_lock: !Object.hasOwn(snapshot.before, file),
     before: inventory(Object.hasOwn(snapshot.before, file) ? {[file]:snapshot.before[file]} : {}).filter(pkg => names.has(pkg.name)),
     after: inventory({[file]:snapshot.after[file]}).filter(pkg => names.has(pkg.name)),
-  })).filter(workspace => workspace.before.length && workspace.after.length);
+  })).filter(workspace => (workspace.new_lock || workspace.before.length) && workspace.after.length);
   if (!workspaces.length) return [];
   const before = workspaces.flatMap(workspace => workspace.before);
   const after = inventory(snapshot.after).filter(pkg => names.has(pkg.name));
   const packages = [...new Map([...before, ...after].map(pkg => [JSON.stringify([pkg.name, pkg.version]), pkg])).values()];
-  const queries = packages.map(pkg => ({package: {name: pkg.name, ecosystem: 'crates.io'}, version: pkg.version}));
+  const freshNames = [...new Set(young.filter(pkg => workspaces.some(workspace =>
+    workspace.new_lock && workspace.after.some(other => other.name === pkg.name && other.version === pkg.version && other.source === pkg.source))).map(pkg => pkg.name))];
+  const queries = [
+    ...packages.map(pkg => ({package: {name: pkg.name, ecosystem: 'crates.io'}, version: pkg.version})),
+    ...freshNames.map(name => ({package: {name, ecosystem: 'crates.io'}})),
+  ];
   const matches = new Map();
   const advisories = new Map();
   const headers = {'Accept': 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'codeandsolder-ci-release-quarantine/1.0'};
   try {
     // Bound the call size and handle OSV pagination per exact query.
     let pending = queries.map((query, index) => ({query, index}));
-    const ids = packages.map(() => new Set());
+    const ids = queries.map(() => new Set());
     for (let page = 0; pending.length; page++) {
       if (page === 20) throw new Error('OSV pagination limit exceeded');
       const next = [];
@@ -256,6 +262,7 @@ async function securityExemptions(module, root, snapshot, young, request) {
     }
     return guest(module, root, 'quarantine-security', {workspaces, young,
       matches: Object.fromEntries([...matches].map(([name, versions]) => [name, Object.fromEntries(versions)])),
+      package_matches: Object.fromEntries(freshNames.map((name, index) => [name, [...ids[packages.length + index]]])),
       advisories: Object.fromEntries(advisories)});
   } catch (error) {
     console.error('OSV security exemption unavailable; normal quarantine remains active: ' + error.message);
