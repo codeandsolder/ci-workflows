@@ -24,3 +24,16 @@ verify bundle "$other" true
 verify distinct "$other" false
 verify distinct "$compiler" fail
 verify invalid "$other" fail
+# Host-only sources do not participate in the WASI target. A transport
+# change must not force a guest artifact rebuild, but guest edits still do.
+if [[ -d src/host ]]; then
+    mkdir "$scratch/source"
+    cp -a Cargo.toml Cargo.lock build.sh package.sh wasmer.sh module.json module.wasm.gz src "$scratch/source/"
+    printf '// host-only edit\n' >> "$scratch/source/src/host/main.rs"
+    (cd "$scratch/source"; bash package.sh verify "$scratch/bundle.wasm" "$compiler")
+    printf '// guest edit\n' >> "$scratch/source/src/main.rs"
+    if (cd "$scratch/source"; bash package.sh verify "$scratch/bundle.wasm" "$compiler"); then
+        echo 'Guest source changes must invalidate the bundled policy' >&2
+        exit 1
+    fi
+fi
