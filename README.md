@@ -785,7 +785,7 @@ are required. Stable or independently pinned release compatibility jobs stay sep
 
 ### Provider CI scheduling
 
-Provider policy tests share the portable-policy workflow and a single Linux build. Its WASI fixture suite runs against both the freshly built and checked-in bundle; Windows and macOS test the checked-in bundle. The same Linux job also exercises real quarantine transport and composite-action behavior. Provider workflow validation and toolchain/cache policy checks run together in provider-checks. Clone, language and Rust integration canaries use targeted inputs rather than triggering on unrelated policy fixtures or README edits. Reusable consumer workflows are unchanged.
+The provider has one authoritative validation workflow, with one immutable Git-tree classification for all suites. Compatible Linux checks share one checkout and runner; native Rust policy tests run once in the strict Rust job. The portable runtime smoke validates the freshly built and checked-in modules once per distinct binary. Hosted matrix/cache/artifact integration jobs are allocated only for their relevant input contracts. The single terminal gate verifies successful required jobs and exactly expected skips; reusable consumer interfaces remain unchanged.
 
 ### Fleet dependency reports
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -55,6 +55,8 @@ test('Missing tracked files and symlinks are not passed to analysis', t => {
   add(root, 'Removed.java', 'class Removed {}');
   add(root, 'Alive.rs', 'pub fn alive() {}');
   rmSync(join(root, 'Removed.java'));
+  symlinkSync('Alive.rs', join(root, 'Link.java'));
+  execFileSync('git', ['-C', root, 'add', '--', 'Link.java']);
   const result = scan(t, root);
   assert.equal(result.report.has_java, false);
 });
@@ -99,4 +101,17 @@ test('Untracked and missing sources do not enable any new language modules', t =
   for (const lang of ['shell', 'javascript', 'python', 'wgsl']) {
     assert.equal(report['has_' + lang], false);
   }
+});
+
+test('TypeScript alone enables JavaScript quality and preserves suffix case rules', t => {
+  const root = fixture(t);
+  add(root, '.TSX', 'export const OK = true');
+  add(root, 'Example.JAVA', 'class Example {}');
+  add(root, '.bashrc', '#!/bin/sh');
+  const { report, outputs } = scan(t, root);
+  assert.deepEqual(report.typescript, ['.TSX']);
+  assert.deepEqual(report.java, []);
+  assert.deepEqual(report.shell, []);
+  assert.match(outputs, /^has_javascript=true$/m);
+  assert.match(outputs, /^javascript_count=0$/m);
 });

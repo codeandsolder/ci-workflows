@@ -8,6 +8,7 @@
     "policy-wasm/**"
   ],
   "portable-policy": [
+    ".gitattributes",
     ".github/actions/actionlint-policy/**",
     ".github/actions/cargo-affected/**",
     ".github/actions/cargo-release-quarantine/**",

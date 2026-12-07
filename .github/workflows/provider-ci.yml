@@ -39,16 +39,32 @@ jobs:
       - name: Determine required suites
         id: classify
         run: node .github/scripts/provider-scope.mjs
-      - run: node --test scripts/nightly-toolchain.test.mjs .github/actions/merge-gate/evaluate.test.mjs .github/scripts/provider-scope.test.mjs
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: node scripts/promote-strict-policy.mjs
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - name: Test provider policies and language runners
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        run: >-
+          node --test
+          scripts/nightly-toolchain.test.mjs
+          .github/actions/merge-gate/evaluate.test.mjs
+          .github/scripts/provider-scope.test.mjs
+          languages/detect.test.mjs languages/run.test.mjs languages/wgsl/compiler.test.mjs
+          .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-      - run: node --test languages/detect.test.mjs languages/run.test.mjs .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
+      - uses: ./.github/actions/resolve-rust-toolchain
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - name: Enforce Rust CI sccache rules on provider workflows
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        uses: ./.github/actions/rust-ci-sccache-policy
+      - name: Verify the checked-out workflow cancellation policy
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        uses: ./.github/actions/workflow-concurrency-policy
+      - name: Validate workflow structure and expressions
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        uses: ./.github/actions/actionlint-policy
       - name: Exercise independent Naga crate inside a caller Cargo workspace
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         shell: bash
@@ -63,17 +79,6 @@ jobs:
             > "$RUNNER_TEMP/nested-wgsl-metadata.json"
           node -e 'const assert = require("node:assert/strict"); const metadata = require(process.argv[1]); assert.equal(metadata.packages.length, 1); assert.equal(metadata.packages[0].name, "shared-ci-wgsl-quality"); assert.equal(metadata.workspace_root, metadata.packages[0].manifest_path.replace(/\/Cargo.toml$/, ""));' \
             "$RUNNER_TEMP/nested-wgsl-metadata.json"
-      - uses: ./.github/actions/resolve-rust-toolchain
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-      - name: Enforce Rust CI sccache rules on provider workflows
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-        uses: ./.github/actions/rust-ci-sccache-policy
-      - name: Verify the checked-out workflow cancellation policy
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-        uses: ./.github/actions/workflow-concurrency-policy
-      - name: Validate workflow structure and expressions
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-        uses: ./.github/actions/actionlint-policy
       - name: Verify shared Renovate invariants
         if: ${{ steps.classify.outputs.renovate-policy-check == 'true' }}
         run: |
@@ -158,24 +163,29 @@ jobs:
         shell: bash
         run: |
           node policy-wasm/build.mjs "$RUNNER_TEMP/ci-policy"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ci-policy-wasm
-          path: ${{ runner.temp }}/ci-policy/wasm32-wasip1/release/ci-policy.wasm
-          if-no-files-found: error
-      - name: Test host bridge, freshly built and bundled policy
+      - name: Verify the build against the checked-in policy bundle
+        id: bundle
+        run: node policy-wasm/package.mjs verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
+      - name: Exercise the raw compiler output
+        run: node policy-wasm/run.mjs "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
+      - name: Test policy fixtures against a distinct compiler build
+        if: steps.bundle.outputs.identical != 'true'
+        run: bash scripts/test-policy-wasm.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm"
+      - name: Test host bridge and bundled policy
         shell: bash
         run: |
-          node --test policy-wasm/workspace.test.mjs
-          bash scripts/test-policy-wasm.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm"
-          node policy-wasm/run.mjs "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
-          node policy-wasm/package.mjs verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
+          node --test policy-wasm/workspace.test.mjs policy-wasm/package.test.mjs
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
           node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           node policy-wasm/run.mjs policy-wasm/module.json concurrency .
           node --test scripts/plain-test-suites.test.mjs
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-local-ci.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci-policy-wasm
+          path: ${{ runner.temp }}/ci-policy/wasm32-wasip1/release/ci-policy.wasm
+          if-no-files-found: error
       - name: Verify the actual sparse caller checkout
         shell: bash
         run: |
@@ -334,7 +344,7 @@ jobs:
       - name: Validate the same policy binary on each platform
         shell: bash
         run: |
-          node --test policy-wasm/workspace.test.mjs
+          node --test policy-wasm/workspace.test.mjs policy-wasm/package.test.mjs
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
 
   renovate-validator:
