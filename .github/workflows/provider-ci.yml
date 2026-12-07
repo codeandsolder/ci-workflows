@@ -504,7 +504,7 @@ jobs:
       command: |
         cross_binary=$(bash languages/tools/install.sh cross "$RUNNER_TEMP/cross")
         export PATH="$(dirname "$cross_binary"):$PATH"
-        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge
+        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge@sha256:f0d77224c7cd08b4c9ea2481624b50906da709eeacb1629ccada38be718e4fad
         cd smoke-cache
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-a" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-b" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
@@ -674,4 +674,13 @@ jobs:
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "Shared CI $tag" --notes "Validated tool bundle: $bundle."
+          fi
+          # A branch consumed by SHA-pinned Renovate callers advances only after
+          # its exact binary assets and versioned provider release exist.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/ci-release" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/ci-release" \
+              -f sha="$GITHUB_SHA" -F force=false >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref=refs/heads/ci-release -f sha="$GITHUB_SHA" >/dev/null
           fi

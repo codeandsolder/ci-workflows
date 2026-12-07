@@ -169,7 +169,7 @@ function scanWorkspace(root, directory, reportDir, summaryPath) {
 
   const anointBinary = process.env.DEPENDENCY_ANOINT_BINARY;
   const anointRun = anointBinary && present
-    ? run(anointBinary, ['anoint', '--workspace', '--offline', '--json', '--all-features', '--all-targets', '--fail-on-overlap'], { cwd: workdir, timeout: 180_000 })
+    ? run(anointBinary, ['anoint', '--workspace', '--no-intel', '--no-advisories', '--json', '--all-features', '--all-targets', '--fail-on-overlap'], { cwd: workdir, timeout: 180_000 })
     : null;
   const anoint = parseAnointOutput(anointRun?.stdout ?? '', anointRun?.status ?? null, anointRun?.stderr);
 

@@ -54,6 +54,16 @@
         "nextest-rs/nextest"
       ],
       "allowedVersions": "/^cargo-nextest-\\d+\\.\\d+\\.\\d+$/"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/cross-rs/aarch64-unknown-linux-gnu"
+      ],
+      "allowedVersions": "/^edge$/",
+      "pinDigests": true
     }
   ],
   "customManagers": [
@@ -89,6 +99,17 @@
       ],
       "depNameTemplate": "renovate",
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github\\/workflows\\/provider-ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=(?<depName>ghcr\\.io/cross-rs/aarch64-unknown-linux-gnu):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ]
 }
