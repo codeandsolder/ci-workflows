@@ -107,6 +107,28 @@ after preparation to validate the actual prepared source. Prefer structured
 Optional `command` is additional non-overlapping validation **after** strict
 scopes and authoritative tests; move test prerequisites to `prepare-command`.
 Do not repeat a Cargo check already covered by an identical Clippy scope.
+
+Use `changed-command` with `changed-command-paths` for additional expensive
+verification whose inputs and checked-in outputs form a discrete Git contract.
+The latter is a JSON array of literal repository-relative files or directories
+(not globs). List all source, generator, toolchain, manifest and generated-output
+paths affecting the check; workflow changes always qualify. Ordinary `command`,
+strict scopes and authoritative tests are never skipped by this operation.
+
+The hosted and local adapters execute the same tree-comparison implementation.
+Branch pushes use the immutable before commit; PRs use the first parent of the
+actual tested merge commit; merge groups use their immutable base. Explicit
+manual, scheduled and release qualification, or unavailable history, runs the
+check. Shallow hosted checkouts fetch the exact baseline when available. The
+local adapter requires its planner-provided immutable base and candidate. A
+command failure propagates normally, and no unknown comparison waives work.
+
+Example:
+
+```yaml
+changed-command-paths: '["schema","scripts/generate-schema.sh","rust-toolchain.toml"]'
+changed-command: scripts/generate-schema.sh --check
+```
 Advisory dependency reporting starts after mandatory preflight and overlaps
 strict compilation, authoritative tests, and custom validation on the same
 runner. Only remaining scanner time can extend successful CI; failed or

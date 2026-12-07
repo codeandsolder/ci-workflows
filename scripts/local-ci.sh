@@ -290,6 +290,12 @@ rust_job() {
         native_inputs+=(plain-test-suites)
         plain_suites=$(input plain-test-suites)
     fi
+    local changed_command='' changed_paths=''
+    if jq -e '.inputs | has("changed-command") or has("changed-command-paths")' <<<"$contract" >/dev/null; then
+        native_inputs+=(changed-command changed-command-paths)
+        changed_command=$(input changed-command)
+        changed_paths=$(input changed-command-paths)
+    fi
     only_inputs "${native_inputs[@]}"
     require_input validation-tier routine
     require_input cache-execution native
@@ -355,7 +361,7 @@ rust_job() {
     fi
     prepare=$(input prepare-command)
     command=$(input command)
-    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" ]] || fail "empty Rust validation operation"
+    [[ -n "$command" || -n "$changed_command" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
     if [[ -n "$STRICT_SUITES" ]]; then
         strict_scope_dependencies
@@ -374,6 +380,9 @@ rust_job() {
     if [[ -n "$test_suites" ]]; then test_suite_job "$test_suites"; fi
     if [[ -n "$plain_suites" ]]; then plain_suite_job "$plain_suites"; fi
     if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
+    if [[ -n "$changed_command" || -n "$changed_paths" ]]; then
+        node "$shared/.github/scripts/changed-validation.mjs" commits "$base" "$head" "$changed_paths" "$changed_command"
+    fi
 }
 # Resolve and execute one immutable job in a separate scratch namespace.
 # Native jobs retain the original target so the focused check can reuse it;

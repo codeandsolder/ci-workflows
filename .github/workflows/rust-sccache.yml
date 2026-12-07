@@ -13,6 +13,16 @@ on:
         required: false
         type: string
         default: ""
+      changed-command:
+        description: Additional validation only when the declared Git tree contract changes or on explicit qualification
+        required: false
+        type: string
+        default: ""
+      changed-command-paths:
+        description: Nonempty JSON array of literal repository-relative files or directories for changed-command; workflow changes always qualify
+        required: false
+        type: string
+        default: ""
       rust-toolchain:
         description: Explicit release compatibility toolchain, or the exact routine repository pin
         required: false
@@ -245,6 +255,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/rust-test-impact
+            .github/scripts
             scripts
             .github/actions/rust-strict-suites
             .github/actions/rust-dependency-quality
@@ -562,6 +573,16 @@ jobs:
         run: |
           set -euo pipefail
           ${{ inputs.command }}
+
+      - name: Run path-scoped caller validation
+        if: inputs.changed-command != '' || inputs.changed-command-paths != ''
+        shell: bash
+        env:
+          CHANGED_COMMAND: ${{ inputs.changed-command }}
+          CHANGED_COMMAND_PATHS: ${{ inputs.changed-command-paths }}
+        run: |
+          set -euo pipefail
+          node .ci-workflows/.github/scripts/changed-validation.mjs github "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH" "$GITHUB_SHA" "$CHANGED_COMMAND_PATHS" "$CHANGED_COMMAND"
 
       - name: Collect mandatory dependency scan
         if: always() && steps.dependency-scan.outputs.scan-state != ''
