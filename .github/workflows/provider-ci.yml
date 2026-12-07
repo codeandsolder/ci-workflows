@@ -30,7 +30,6 @@ jobs:
       sccache-smoke: ${{ steps.classify.outputs.sccache-smoke }}
       source-quality-smoke: ${{ steps.classify.outputs.source-quality-smoke }}
       upstream-tracking-test: ${{ steps.classify.outputs.upstream-tracking-test }}
-      zipp-python: ${{ steps.classify.outputs.zipp-python }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -354,12 +353,6 @@ jobs:
           assert.equal(result.anointExitCode, 1);
           assert(result.anoint.findings.some(f => f.kind === 'CapabilityOverlap' && f.current === 'wreq+reqwest'), 'Expected HTTP provider overlap');
           JS
-      - uses: ./.github/actions/zipp-python
-        if: ${{ steps.classify.outputs.zipp-python == 'true' }}
-        id: zipp
-      - name: Validate runtime and host contracts
-        if: ${{ steps.classify.outputs.zipp-python == 'true' }}
-        run: node --test zipp-python/run.test.mjs
       - name: Finalize mandatory sccache
         if: always()
         uses: ./.github/actions/finalize-sccache

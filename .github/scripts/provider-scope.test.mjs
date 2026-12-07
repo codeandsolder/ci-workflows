@@ -129,7 +129,7 @@ test('unrelated native policy tests do not allocate distributed or language inte
   const actual = selectAll(root, 'push', {before: base}, scopes);
   assert.equal(actual['portable-policy'], true);
   assert.equal(actual['clone-regression-smoke'], true);
-  for (const name of ['sccache-smoke', 'rust-test-impact-smoke', 'source-quality-smoke', 'zipp-python']) {
+  for (const name of ['sccache-smoke', 'rust-test-impact-smoke', 'source-quality-smoke']) {
     assert.equal(actual[name], false, name);
   }
 });

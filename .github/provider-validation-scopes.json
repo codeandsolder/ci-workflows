@@ -145,9 +145,5 @@
   "upstream-tracking-test": [
     ".github/actions/upstream-tracking/**",
     ".github/workflows/upstream-tracking*.yml"
-  ],
-  "zipp-python": [
-    "zipp-python/**",
-    ".github/actions/zipp-python/**"
   ]
 }
