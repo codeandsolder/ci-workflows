@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify the quarantined provider revision
-        run: node scripts/promote-provider-ci.mjs
+        run: node scripts/verify-provider-ci.mjs
       - name: Determine required suites
         id: classify
         run: node .github/scripts/provider-scope.mjs
@@ -47,7 +47,7 @@ jobs:
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         run: >-
           node --test
-          scripts/nightly-toolchain.test.mjs scripts/promote-provider-ci.test.mjs
+          scripts/nightly-toolchain.test.mjs scripts/verify-provider-ci.test.mjs
           .github/actions/merge-gate/evaluate.test.mjs
           .github/scripts/provider-scope.test.mjs
           languages/detect.test.mjs languages/run.test.mjs languages/wgsl/compiler.test.mjs
@@ -365,7 +365,7 @@ jobs:
         uses: ./.github/actions/finalize-sccache
 
   strict-rust:
-    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # main
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
       rustflags: ""
       isolate-public-sccache-server: true
@@ -388,10 +388,10 @@ jobs:
         cargo test --manifest-path smoke-cache/continuous/Cargo.toml --locked
 
   clone-gate:
-    uses: codeandsolder/ci-workflows/.github/workflows/clone-regression.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # main
+    uses: codeandsolder/ci-workflows/.github/workflows/clone-regression.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
 
   source-quality:
-    uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # main
+    uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
       shell-format: false
       python-quality: false
@@ -407,7 +407,7 @@ jobs:
   renovate-validator:
     if: ${{ needs.selection.outputs.renovate-policy-check == 'true' }}
     needs: selection
-    uses: codeandsolder/ci-workflows/.github/workflows/renovate-config.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # main
+    uses: codeandsolder/ci-workflows/.github/workflows/renovate-config.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
 
   build-test-archive:
     if: ${{ needs.selection.outputs.rust-test-impact-smoke == 'true' }}
@@ -557,7 +557,7 @@ jobs:
     name: Provider CI
     needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality]
     if: ${{ always() }}
-    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # main
+    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
       needs-json: ${{ toJSON(needs) }}
       expected-results: |

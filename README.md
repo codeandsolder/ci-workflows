@@ -807,7 +807,7 @@ are required. Stable or independently pinned release compatibility jobs stay sep
 
 ### Provider CI scheduling
 
-The provider has one authoritative validation workflow. It uses a single seven-day-quarantined SHA of its own shared Rust, clone, source-quality, Renovate and merge-gate workflows. Candidate contract tests share one Linux runner. Native policy tests execute once in the pinned strict Rust workflow. The portable smoke tests each distinct binary once. Independent hosted integration jobs are reserved for the contracts that need a separate environment. Promote all provider workflow pins together with git fetch origin main && node scripts/promote-provider-ci.mjs --promote; CI rejects any non-first-parent, mixed or less-than-seven-day-old pin. Renovate is prevented from advancing the self pins independently; ordinary consumer pins are unaffected.
+The provider has one authoritative validation workflow. It uses a single seven-day-quarantined SHA of its own shared Rust, clone, source-quality, Renovate and merge-gate workflows. Candidate contract tests share one Linux runner. Native policy tests execute once in the pinned strict Rust workflow. The portable smoke tests each distinct binary once. Independent hosted integration jobs are reserved for the contracts that need a separate environment. Manually fast-forward the ci-for-ci branch to a main revision at least seven days old; Renovate tracks ci-for-ci and updates all immutable self-pins in a single auto-merge PR. CI rejects mixed pins, pins outside the approved branch history, or pins less than seven days old. Ordinary consumer pins are unaffected.
 
 ### Fleet dependency reports
 

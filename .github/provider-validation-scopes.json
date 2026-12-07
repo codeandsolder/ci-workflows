@@ -64,7 +64,7 @@
     "scripts/nightly-toolchain*.mjs",
     "scripts/promote-strict-policy.mjs",
     ".github/scripts/changed-validation*.mjs",
-    "scripts/promote-provider-ci*.mjs"
+    "scripts/verify-provider-ci*.mjs"
   ],
   "renovate-policy-check": [
     "renovate.json",
