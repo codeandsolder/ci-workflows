@@ -5,10 +5,10 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-pub(crate) struct Fixture(PathBuf);
+pub struct Fixture(PathBuf);
 
 impl Fixture {
-    pub(crate) fn create() -> io::Result<Self> {
+    pub fn create() -> io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().canonicalize()?;
         loop {
@@ -22,11 +22,11 @@ impl Fixture {
         }
     }
 
-    pub(crate) fn root(&self) -> &Path {
+    pub fn root(&self) -> &Path {
         &self.0
     }
 
-    pub(crate) fn write(&self, relative: &str, content: &str) -> io::Result<PathBuf> {
+    pub fn write(&self, relative: &str, content: &str) -> io::Result<PathBuf> {
         let path = self.0.join(relative);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;

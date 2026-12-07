@@ -35,7 +35,7 @@ fn one(jobs: &str) -> Result<Plan, String> {
 
 #[test]
 fn branch_workflows_preserve_commands_anchors_conditions_and_dependencies() -> Result<(), String> {
-    let source = r#"  test:
+    let source = r"  test:
     needs: policy
     uses: SHARED_RUST
     with:
@@ -54,7 +54,7 @@ fn branch_workflows_preserve_commands_anchors_conditions_and_dependencies() -> R
     runs-on: ubuntu-latest
     steps:
       - run: never
-"#
+"
     .replace("SHARED_RUST", &shared("rust-sccache"))
     .replace("SHARED_QUALITY", &shared("source-quality"));
     let result = plan(request([
@@ -188,7 +188,9 @@ fn quarantine_requires_the_same_immutable_candidate_and_baseline() -> Result<(),
             "  quarantine:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@{PIN}\n{checkout}      - uses: codeandsolder/ci-workflows/.github/actions/cargo-release-quarantine@{PIN}\n        with:\n          hours: \"72\"\n          lockfile: auto\n"
         );
         if let Some(base) = base {
-            job.push_str(&format!("          base-ref: {base}\n"));
+            job.push_str("          base-ref: ");
+            job.push_str(base);
+            job.push('\n');
         }
         job
     };
