@@ -512,6 +512,7 @@ jobs:
           package-manager-cache: false
 
       - name: Check immutable reference cache key
+        id: reference-input-key
         if: inputs.reference-input-cache-glob != ''
         shell: bash
         env:
@@ -519,6 +520,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$INPUT_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          printf 'key=verified-reference-inputs-v1-%s\n' "$INPUT_DIGEST" >> "$GITHUB_OUTPUT"
 
       - name: Restore immutable reference inputs
         if: inputs.reference-input-cache-glob != '' && !github.event.repository.private
@@ -526,7 +528,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ci-reference-inputs/${{ github.event.repository.name }}
-          key: verified-reference-inputs-v1-${{ hashFiles(inputs.reference-input-cache-glob) }}
+          key: ${{ steps.reference-input-key.outputs.key }}
 
       - name: Prepare explicit caller prerequisites
         if: inputs.prepare-command != ''
@@ -585,17 +587,6 @@ jobs:
           set -euo pipefail
           ${{ inputs.command }}
 
-      - name: Save immutable reference inputs from trusted default-branch validation
-        if: >-
-          success() && inputs.reference-input-cache-glob != '' && !github.event.repository.private &&
-          steps.reference-input-cache.outputs.cache-hit != 'true' &&
-          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-          github.ref_name == github.event.repository.default_branch
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/ci-reference-inputs/${{ github.event.repository.name }}
-          key: verified-reference-inputs-v1-${{ hashFiles(inputs.reference-input-cache-glob) }}
-
       - name: Collect mandatory dependency scan
         if: always() && steps.dependency-scan.outputs.scan-state != ''
         uses: ./.ci-workflows/.github/actions/rust-dependency-quality
@@ -607,3 +598,14 @@ jobs:
       - name: Finalize mandatory sccache
         if: always()
         uses: ./.ci-workflows/.github/actions/finalize-sccache
+
+      - name: Save immutable reference inputs from trusted default-branch validation
+        if: >-
+          success() && inputs.reference-input-cache-glob != '' && !github.event.repository.private &&
+          steps.reference-input-cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          github.ref_name == github.event.repository.default_branch
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ci-reference-inputs/${{ github.event.repository.name }}
+          key: ${{ steps.reference-input-key.outputs.key }}
