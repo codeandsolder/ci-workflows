@@ -12,63 +12,7 @@ const module = resolve(process.argv[2] ?? fileURLToPath(new URL('./module.json',
 const sha = 'a'.repeat(40);
 const shared = (workflow) => 'codeandsolder/ci-workflows/.github/workflows/' + workflow + '.yml@' + sha;
 const document = (jobs, on = 'push') => 'name: CI\non: ' + on + '\njobs:\n' + jobs;
-const request = (workflows) => ({base: 'b'.repeat(40), head: 'c'.repeat(40), branch: 'main', workflows});
-const call = (kind, withInputs = '') => '  ' + kind + ':\n    uses: ' + shared(kind) + '\n' + withInputs;
-const run = workflows => decide('ci-plan', request(workflows), module);
-
-test('all branch workflows, conditions, multiline commands, anchors and needs', () => {
-  const workflows = {
-    '.github/workflows/main.yaml': document(
-      '  test:\n    needs: policy\n    uses: ' + shared('rust-sccache') + '\n' +
-      '    with:\n      command: |\n        cargo test --locked\n        cargo doc --locked\n' +
-      '  policy:\n    uses: ' + shared('source-quality') + '\n    with: &options\n      shell-format: true\n' +
-      '  other:\n    uses: ' + shared('source-quality') + '\n    with: *options\n' +
-      '  release:\n    if: github.event_name == \'workflow_dispatch\' || (github.event_name == \'push\' && github.ref_type == \'tag\')\n    runs-on: ubuntu-latest\n    steps:\n      - run: never\n',
-      '\n  push:\n    branches: [main]\n    tags: [\'v*\']'),
-    '.github/workflows/custom.yml': document(call('clone-regression')),
-    '.github/workflows/releases.yml': document('  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: never\n', '\n  push:\n    tags: [\'v[0-9]+\']'),
-  };
-  const result = run(workflows);
-  assert.deepEqual(result.jobs.map(job => job.kind), ['source-quality', 'source-quality', 'clone-regression', 'rust-sccache']);
-  assert.equal(result.jobs[0].options['shell-format'], 'true');
-  assert.equal(result.jobs[1].options['shell-format'], 'true');
-  assert.equal(result.jobs[3].options.command, 'cargo test --locked\ncargo doc --locked\n');
-  assert.deepEqual(result.jobs[3].needs, ['.github/workflows/main.yaml:policy']);
-  assert.equal(Object.keys(result.skipped).length, 2);
-});
-
-test('reject unsupported active jobs, mutable references, unknown conditions and cycles', () => {
-  for (const jobs of [
-    '  unknown:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n',
-    '  mutable:\n    uses: ' + shared('rust-sccache').replace(sha, 'main') + '\n',
-    '  expression:\n    if: unknown.value\n    uses: ' + shared('source-quality') + '\n',
-    '  a:\n    needs: b\n    uses: ' + shared('source-quality') + '\n  b:\n    needs: a\n    uses: ' + shared('clone-regression') + '\n',
-  ]) assert.throws(() => run({'ci.yml': document(jobs)}));
-  assert.throws(() => run({'ci.yml': document(call('source-quality'), '\n  push:\n    paths: [src/**]')}));
-});
-
-test('canonical merge gate consumes completed dependencies, not arbitrary expressions', () => {
-  const gate = '  gate:\n    if: ${{ always() }}\n    needs: [rust, quality]\n    uses: ' + shared('merge-gate') +
-    '\n    with:\n      needs-json: ${{ toJSON(needs) }}\n      expected-results: \'[["rust","success"],["quality","success"]]\'\n';
-  const jobs = '  rust:\n    uses: ' + shared('rust-sccache') + '\n  quality:\n    uses: ' + shared('source-quality') + '\n';
-  const result = run({'ci.yml':document(gate + jobs)});
-  assert.equal(result.jobs.at(-1).kind, 'merge-gate');
-  assert.deepEqual(result.jobs.at(-1).needs, ['ci.yml:rust','ci.yml:quality']);
-  assert.deepEqual(JSON.parse(result.jobs.at(-1).options['needs-json']), {quality:{result:'success',outputs:{}},rust:{result:'success',outputs:{}}});
-  for (const invalid of [gate.replace('always()', 'true'), gate.replace('toJSON(needs)', 'toJSON(github)'), gate.replace('[rust, quality]', '[rust, unknown]')]) {
-    assert.throws(() => run({'ci.yml':document(invalid + jobs)}));
-  }
-});
-
-test('branch globs are ordered and tags-only workflows are excluded', () => {
-  const result = run({
-    'all.yml': document(call('source-quality'), '\n  push:\n    branches: [\'**\', \'!main\', main]'),
-    'excluded.yml': document(call('clone-regression'), '\n  push:\n    branches-ignore: [main]'),
-  });
-  assert.equal(result.jobs.length, 1);
-  assert.equal(result.jobs[0].id, 'all.yml:source-quality');
-  assert.equal(Object.keys(result.skipped).length, 1);
-});
+const call = (kind) => '  ' + kind + ':\n    uses: ' + shared(kind) + '\n';
 
 test('immutable Git source and exact execution evidence, not dirty workflow text', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'ci-plan-'));
@@ -134,21 +78,6 @@ test('Git inputs reject non-UTF8 workflow bytes, non-commit baselines and symlin
   const head = git('rev-parse','HEAD');
   assert.throws(() => gitRequest(root,base,head,'main'), /tracked regular file/);
   assert.throws(() => gitRequest(root,tag,head,'main'), /immutable base and head commit/);
-});
-
-test('inline quarantine must check the same immutable push baseline and candidate', () => {
-  const expression = '${{ github.event.merge_group.base_sha || (github.event.before != \'0000000000000000000000000000000000000000\' && github.event.before) || \'origin/main\' }}';
-  const job = (base, checkout = '') => '  quarantine:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@' + sha + '\n' +
-    checkout + '      - uses: codeandsolder/ci-workflows/.github/actions/cargo-release-quarantine@' + sha + '\n        with:\n          hours: "72"\n          lockfile: auto\n' +
-    (base === null ? '' : '          base-ref: ' + base + '\n');
-  for (const base of ['${{ github.event.before }}', expression, 'b'.repeat(40)]) {
-    assert.equal(run({'ci.yml':document(job(base))}).jobs[0].kind, 'quarantine');
-  }
-  for (const base of [null, 'origin/main', 'c'.repeat(40), '${{ github.event.pull_request.base.sha }}']) {
-    assert.throws(() => run({'ci.yml':document(job(base))}), /quarantine base-ref/);
-  }
-  assert.throws(() => run({'ci.yml':document(job(expression,'        with:\n          ref: main\n'))}), /checkout override/);
-  assert.throws(() => run({'ci.yml':document(call('cargo-release-quarantine'))}), /unsupported/);
 });
 
 test('provider checkout pins belong to their exact declared paths', () => {

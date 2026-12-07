@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { commitId, eventBaseline, git, hasCommit, treeChanged } from './git-validation-scope.mjs';
+import { commitId, eventBaseline, git, hasCommit, treeComparison } from './git-validation-scope.mjs';
 
 function hasControlCharacter(path) {
   for (const character of path) {
@@ -62,10 +62,11 @@ function run(args) {
     if (fetch.status !== 0) console.warn('Path-scoped validation: baseline fetch unavailable; qualifying fully');
   }
   if (!github && !hasCommit(root, base)) throw new Error('Local baseline must be an immutable commit');
+  const compare = treeComparison(root, base, head);
   for (const { name, paths, command } of operations) {
     // A changed workflow can alter both the command and its declared scope.
     const pathspecs = [...new Set([...paths, '.github/workflows'])].map(path => ':(top,literal)' + path);
-    const changed = treeChanged(root, base, head, pathspecs);
+    const changed = compare(pathspecs);
     const prefix = 'Path-scoped validation [' + name + ']: ';
     if (changed === false) {
       console.log(prefix + 'unchanged contract (' + base + ' -> ' + head + ')');

@@ -43,11 +43,13 @@ export function eventBaseline(root, event, payload, head) {
 // Compare exact commit trees, not a merge base or the working tree.
 // Return undefined when Git cannot prove the comparison; callers must
 // never use that state to waive required validation.
-export function treeChanged(root, base, head, pathspecs) {
-  if (!hasCommit(root, base) || !hasCommit(root, head)) return undefined;
-  const result = git(root, 'diff', '--quiet', '--no-ext-diff', '--no-textconv',
-    '--no-renames', '--ignore-submodules=none', base, head, '--', ...pathspecs);
-  if (result.status === 0) return false;
-  if (result.status === 1) return true;
-  return undefined;
+export function treeComparison(root, base, head) {
+  if (!hasCommit(root, base) || !hasCommit(root, head)) return () => undefined;
+  return pathspecs => {
+    const result = git(root, 'diff', '--quiet', '--no-ext-diff', '--no-textconv',
+      '--no-renames', '--ignore-submodules=none', base, head, '--', ...pathspecs);
+    if (result.status === 0) return false;
+    if (result.status === 1) return true;
+    return undefined;
+  };
 }

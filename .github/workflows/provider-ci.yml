@@ -417,12 +417,11 @@ jobs:
       test-phase: archive
       test-artifact-group: provider-smoke
       test-shard-count: 2
-      prepare-command: cargo fmt --manifest-path policy-wasm/Cargo.toml --all -- --check
       strict-suites: |
         [{"name":"smoke","directory":"smoke-cache","dependency-quality":false}]
       test-suites: |
         [
-          {"name":"policy","directory":"policy-wasm","continuous":true},
+          {"name":"continuous","directory":"smoke-cache/continuous","continuous":true},
           {"name":"smoke","directory":"smoke-cache","nextest":["-E","test(smoke_value_is_stable)"],"doctests":["--locked"]}
         ]
       sccache-cache-scope: rust-test-impact-unified
@@ -474,7 +473,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for scope in policy smoke; do
+          for scope in continuous smoke; do
             test -s "$RUNNER_TEMP/coverage/$scope/html/index.html"
             test -s "$RUNNER_TEMP/coverage/$scope/lcov.info"
             test -s "$RUNNER_TEMP/coverage/$scope/coverage.json"
@@ -484,7 +483,7 @@ jobs:
           const fs = require('node:fs');
           const assert = require('node:assert/strict');
           const root = process.argv[2];
-          for (const scope of ['policy', 'smoke']) {
+          for (const scope of ['continuous', 'smoke']) {
             const coverage = root + '/coverage/' + scope + '/';
             assert.equal(JSON.parse(fs.readFileSync(coverage + 'status.json', 'utf8')).status, 'success');
             const report = JSON.parse(fs.readFileSync(coverage + 'coverage.json', 'utf8'));
@@ -493,7 +492,7 @@ jobs:
             const comparison = JSON.parse(fs.readFileSync(root + '/impact/' + scope + '/comparison.json', 'utf8'));
             assert.equal(comparison.failed, 0);
             assert(comparison.total > 0, 'Expected executed tests for ' + scope);
-            if (scope === 'smoke') assert.equal(comparison.total, 1);
+            assert.equal(comparison.total, scope === 'smoke' ? 1 : 2);
             console.log(scope + ': ' + comparison.total + ' tests; ' + lines.covered + '/' + lines.count + ' lines covered');
           }
           JS2

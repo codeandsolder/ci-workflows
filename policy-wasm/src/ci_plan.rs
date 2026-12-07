@@ -491,3 +491,7 @@ pub fn execute(policy: &str) -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../tests/native/ci_plan.rs"]
+mod tests;

@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selected, selectAll } from './provider-scope.mjs';
+import { selectAll } from './provider-scope.mjs';
+
+const selected = (root, event, payload, paths) => selectAll(root, event, payload, {suite: paths}).suite;
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'provider-scope-'));

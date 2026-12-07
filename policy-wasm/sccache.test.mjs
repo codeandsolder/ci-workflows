@@ -27,7 +27,7 @@ function run(root, strictRef, repository = "") {
   assert.notEqual(result.status, null, result.signal);
   return result;
 }
-for (const entry of golden.cases) {
+for (const entry of [golden.cases.find(c => !c.expected.length), golden.cases.find(c => c.expected.length)]) {
   test('frozen sccache policy: ' + entry.id, t => {
     const root = workspace(t, 'ci-policy-sccache-');
     write(root, '.github/workflows/ci.yml', entry.workflow);

@@ -368,3 +368,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(all(test, not(target_os = "wasi")))]
+#[path = "../tests/native/cache.rs"]
+mod acceptance;
