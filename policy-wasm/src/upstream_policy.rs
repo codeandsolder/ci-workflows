@@ -338,11 +338,11 @@ mod tests {
     }
 
     fn observe(
-        previous: Value,
+        previous: &Value,
         source: &str,
         tip: &str,
         now: u64,
-        retained: Value,
+        retained: &Value,
         tag: Option<&str>,
     ) -> Result<Value> {
         plan(&serde_json::from_value(
@@ -356,31 +356,31 @@ mod tests {
         let a = "a".repeat(40);
         let b = "b".repeat(40);
         let c = "c".repeat(40);
-        let first = observe(Value::Null, "owner/repo:main", &a, start, json!([]), None)?;
+        let first = observe(&Value::Null, "owner/repo:main", &a, start, &json!([]), None)?;
         assert!(first["eligible"].is_null());
         let duplicate = observe(
-            first["state"].clone(),
+            &first["state"],
             "owner/repo:main",
             &b,
             start + 1000,
-            first["state"]["observations"].clone(),
+            &first["state"]["observations"],
             None,
         )?;
         assert_eq!(duplicate, json!({"skipped":true}));
         let second = observe(
-            first["state"].clone(),
+            &first["state"],
             "owner/repo:main",
             &b,
             start + DAY,
-            first["state"]["observations"].clone(),
+            &first["state"]["observations"],
             None,
         )?;
         let third = observe(
-            second["state"].clone(),
+            &second["state"],
             "owner/repo:main",
             &c,
             start + 2 * DAY,
-            second["state"]["observations"].clone(),
+            &second["state"]["observations"],
             None,
         )?;
         for (elapsed, expected) in [
@@ -389,11 +389,11 @@ mod tests {
             (4 * DAY, json!(b)),
         ] {
             let next = observe(
-                third["state"].clone(),
+                &third["state"],
                 "owner/repo:main",
                 &c,
                 start + elapsed,
-                third["state"]["observations"].clone(),
+                &third["state"]["observations"],
                 None,
             )?;
             assert_eq!(next["eligible"], expected);
@@ -407,38 +407,38 @@ mod tests {
         let a = "a".repeat(40);
         let b = "b".repeat(40);
         let first = observe(
-            Value::Null,
+            &Value::Null,
             "source",
             &a,
             start,
-            json!([]),
+            &json!([]),
             Some("crate-v1.0.0"),
         )?;
         let moved = observe(
-            first["state"].clone(),
+            &first["state"],
             "source",
             &b,
             start + QUARANTINE,
-            json!([]),
+            &json!([]),
             Some("crate-v1.0.0"),
         )?;
         assert!(moved["eligible"].is_null());
         let mature = observe(
-            moved["state"].clone(),
+            &moved["state"],
             "source",
             &b,
             start + 2 * QUARANTINE,
-            moved["state"]["observations"].clone(),
+            &moved["state"]["observations"],
             Some("crate-v1.0.0"),
         )?;
         assert_eq!(mature["eligible"], b);
         assert_eq!(mature["eligibleTag"], "crate-v1.0.0");
         let restored = observe(
-            moved["state"].clone(),
+            &moved["state"],
             "source",
             &a,
             start + 4 * DAY,
-            json!([]),
+            &json!([]),
             Some("crate-v1.0.0"),
         )?;
         assert!(restored["eligible"].is_null());
@@ -448,32 +448,22 @@ mod tests {
         );
         assert!(
             observe(
-                first["state"].clone(),
+                &first["state"],
                 "other",
                 &a,
                 start + 10 * DAY,
-                json!([]),
+                &json!([]),
                 None
             )?["eligible"]
                 .is_null()
         );
-        assert!(
-            observe(
-                first["state"].clone(),
-                "source",
-                &a,
-                start - 1,
-                json!([]),
-                None
-            )
-            .is_err()
-        );
+        assert!(observe(&first["state"], "source", &a, start - 1, &json!([]), None).is_err());
         let next = observe(
-            first["state"].clone(),
+            &first["state"],
             "source",
             &b,
             start + QUARANTINE,
-            first["state"]["observations"].clone(),
+            &first["state"]["observations"],
             Some("crate-v1.1.0"),
         )?;
         assert_eq!(next["eligible"], a);

@@ -80,7 +80,7 @@ fn inspect(repo: &Value) -> Result<Vec<Value>> {
         }
         let id = workflow["id"].as_u64().ok_or("Missing workflow ID")?;
         let mut problems = Vec::new();
-        let scheduled = match api(&[
+        let scheduled = if let Ok(v) = api(&[
             "api",
             "-X",
             "GET",
@@ -92,13 +92,12 @@ fn inspect(repo: &Value) -> Result<Vec<Value>> {
             "-f",
             "per_page=1",
         ]) {
-            Ok(v) => v["workflow_runs"][0].clone(),
-            Err(_) => {
-                problems.push("Scheduled run API unavailable");
-                Value::Null
-            }
+            v["workflow_runs"][0].clone()
+        } else {
+            problems.push("Scheduled run API unavailable");
+            Value::Null
         };
-        let observation = match raw(
+        let observation = if let Ok(v) = raw(
             name,
             "observations.json",
             "automation/upstream-observations",
@@ -108,11 +107,10 @@ fn inspect(repo: &Value) -> Result<Vec<Value>> {
                 &s.ok_or("No observation branch")?,
             )?)
         }) {
-            Ok(v) => v,
-            Err(_) => {
-                problems.push("Observation state API unavailable");
-                Value::Null
-            }
+            v
+        } else {
+            problems.push("Observation state API unavailable");
+            Value::Null
         };
         let attempt = match (
             observation["attemptRun"]["id"].as_u64(),
@@ -191,54 +189,59 @@ pub(super) fn run(policy: &Policy, args: &[String]) -> Result<()> {
     let bad = result["bad"].as_u64().ok_or("Missing health count")?;
     println!("{markdown}");
     if report {
-        let issues = api(&[
-            "issue",
-            "list",
-            "-R",
-            REPO,
-            "--state",
-            "open",
-            "--limit",
-            "100",
-            "--json",
-            "title,number",
-        ])?;
-        let existing = issues
-            .as_array()
-            .ok_or("Missing issues")?
-            .iter()
-            .find(|i| i["title"] == TITLE)
-            .and_then(|i| i["number"].as_u64());
-        if bad > 0 {
-            if let Some(id) = existing {
-                gh(&[
-                    "issue",
-                    "edit",
-                    &id.to_string(),
-                    "-R",
-                    REPO,
-                    "--body",
-                    markdown,
-                ])?;
-            } else {
-                gh(&[
-                    "issue", "create", "--title", TITLE, "-R", REPO, "--body", markdown,
-                ])?;
-            }
-        } else if let Some(id) = existing {
-            gh(&[
-                "issue",
-                "close",
-                &id.to_string(),
-                "-R",
-                REPO,
-                "--comment",
-                "All enrolled and discovered public trackers are healthy.",
-            ])?;
-        }
+        update_issue(bad, markdown)?;
     }
     if bad > 0 {
         return Err(format!("{bad} tracker/inventory records require attention").into());
+    }
+    Ok(())
+}
+
+fn update_issue(bad: u64, markdown: &str) -> Result<()> {
+    let issues = api(&[
+        "issue",
+        "list",
+        "-R",
+        REPO,
+        "--state",
+        "open",
+        "--limit",
+        "100",
+        "--json",
+        "title,number",
+    ])?;
+    let existing = issues
+        .as_array()
+        .ok_or("Missing issues")?
+        .iter()
+        .find(|i| i["title"] == TITLE)
+        .and_then(|i| i["number"].as_u64());
+    if bad > 0 {
+        if let Some(id) = existing {
+            gh(&[
+                "issue",
+                "edit",
+                &id.to_string(),
+                "-R",
+                REPO,
+                "--body",
+                markdown,
+            ])?;
+        } else {
+            gh(&[
+                "issue", "create", "--title", TITLE, "-R", REPO, "--body", markdown,
+            ])?;
+        }
+    } else if let Some(id) = existing {
+        gh(&[
+            "issue",
+            "close",
+            &id.to_string(),
+            "-R",
+            REPO,
+            "--comment",
+            "All enrolled and discovered public trackers are healthy.",
+        ])?;
     }
     Ok(())
 }

@@ -381,7 +381,7 @@ jobs:
       strict-suites: |
         [
           {"name":"smoke-cache","directory":"smoke-cache"},
-          {"name":"portable-native","directory":"policy-wasm"},
+          {"name":"portable-native","directory":"policy-wasm","cargo":["--locked","--workspace","--all-targets","--features","host"]},
           {"name":"portable-wasi","directory":"policy-wasm","cargo":["--locked","--workspace","--bins","--target","wasm32-wasip1"]}
         ]
       command: |

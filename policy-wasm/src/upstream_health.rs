@@ -26,7 +26,7 @@ fn assess(row: &Value, now: i64) -> Vec<String> {
     {
         None => problems.push("No scheduled run".into()),
         Some(created) if now.saturating_sub(created) >= 172_800_000 => {
-            problems.push("No scheduled run in 48 hours".into())
+            problems.push("No scheduled run in 48 hours".into());
         }
         _ => {}
     }
@@ -117,11 +117,11 @@ mod tests {
     #[test]
     fn healthy_and_stale_observations_and_failed_exact_attempt() -> Result<(), Box<dyn Error>> {
         let now = timestamp_ms("2026-12-07T12:00:00Z")?;
-        let mut row = json!({"workflow":{"state":"active","id":42},"scheduled":{"created_at":"2026-12-06T12:00:00Z","status":"completed","conclusion":"success","id":12346,"run_attempt":1},"observation":{"source":"upstream/repo:main","lastAttempt":now-86400000,"observations":[{"sha":"a".repeat(40)}]}});
-        assert!(assess(&row, now).is_empty());
-        row["observation"]["lastAttempt"] = json!(now - 172800000);
+        let mut row = json!({"workflow":{"state":"active","id":42},"scheduled":{"created_at":"2026-12-06T12:00:00Z","status":"completed","conclusion":"success","id":12346,"run_attempt":1},"observation":{"source":"upstream/repo:main","lastAttempt":now-86_400_000,"observations":[{"sha":"a".repeat(40)}]}});
+        assert_eq!(assess(&row, now), Vec::<String>::new());
+        row["observation"]["lastAttempt"] = json!(now - 172_800_000);
         assert_eq!(assess(&row, now), ["Observation state stale (48 hours)"]);
-        row["observation"]["lastAttempt"] = json!(now - 86400000);
+        row["observation"]["lastAttempt"] = json!(now - 86_400_000);
         row["observation"]["attemptRun"] = json!({"id":12345,"attempt":1});
         assert_eq!(
             assess(&row, now),
@@ -130,7 +130,7 @@ mod tests {
         row["attempt"] = json!({"id":12345,"run_attempt":1,"workflow_id":42,"event":"workflow_dispatch","status":"completed","conclusion":"failure"});
         assert_eq!(assess(&row, now), ["Observation attempt 12345/1: failure"]);
         row["attempt"]["conclusion"] = json!("success");
-        assert!(assess(&row, now).is_empty());
+        assert_eq!(assess(&row, now), Vec::<String>::new());
         row["scheduled"]["conclusion"] = json!("cancelled");
         assert_eq!(assess(&row, now), ["Scheduled run: cancelled"]);
         assert_eq!(

@@ -390,80 +390,19 @@ impl Replay<'_> {
         Ok(())
     }
 }
-fn prepare(policy: &Policy, args: &[String]) -> Result<()> {
-    let [repository, branch, upstream, base, mode, bundle, rest @ ..] = args else {
-        return Err("Invalid prepare arguments".into());
-    };
-    require(
-        rest.len() <= 1
-            && sha(upstream)
-            && sha(base)
-            && matches!(mode.as_str(), "reject" | "preserve"),
-        "Invalid candidate input",
-    )?;
-    let generated_input = rest.first().map_or("", String::as_str);
-    let remote = repo_url(repository)?;
-    let reference = branch_ref(branch)?;
-    require(git(["rev-parse", "HEAD"])? == *base, "Fork base changed")?;
-    git(["fetch", "--no-tags", &remote, &reference])?;
-    require(
-        ancestor(upstream, "FETCH_HEAD")?,
-        "Selected upstream no longer belongs to branch",
-    )?;
-    git(["config", "user.name", "github-actions[bot]"])?;
-    git([
-        "config",
-        "user.email",
-        "41898282+github-actions[bot]@users.noreply.github.com",
-    ])?;
-    let generated = generated_paths(policy, generated_input, base)?;
-    let mut divergence = git(["merge-base", "--all", base, upstream])?;
-    require(sha(&divergence), "Ambiguous fork divergence")?;
-    if let Some(recorded) = prior_anchor(base)? {
-        if !ancestor(&recorded, &divergence)? {
-            require(
-                ancestor(&divergence, &recorded)?,
-                "Ambiguous fork divergence after upstream history rewrite",
-            )?;
-            divergence = recorded;
-        }
-    }
-    let checkpoint = if git(["ls-tree", base, "--", CHECKPOINT])?.is_empty() {
-        None
-    } else {
-        Some(git(["show", &format!("{base}:{CHECKPOINT}")])?)
-    };
-    if let Some(checkpoint) = &checkpoint {
-        require(
-            sha(checkpoint)
-                && ancestor(&divergence, checkpoint)?
-                && ancestor(checkpoint, upstream)?,
-            "Invalid reviewed-source checkpoint",
-        )?;
-    }
-    let anchor = checkpoint.as_deref().unwrap_or(&divergence);
-    require(
-        git(["ls-tree", upstream, "--", CHECKPOINT])?.is_empty(),
-        "Upstream cannot provide the fork-owned reviewed-source checkpoint",
-    )?;
-    let drift = changed_ci(policy, anchor, upstream)?;
-    output("ci_drift", if drift.is_empty() { "false" } else { "true" })?;
-    require(
-        mode != "reject" || drift.is_empty(),
-        format!("Upstream CI changes require manual reconciliation: {drift:?}"),
-    )?;
-    let replay = Replay {
-        policy,
-        generated: &generated,
-        preserve: mode == "preserve",
-        checkpoint: checkpoint.is_some(),
-    };
-    let mut patch_head = base.clone();
-    let mut patches = commit_list(&divergence, base)?;
+fn normalized_patches(
+    replay: &Replay<'_>,
+    base: &str,
+    divergence: &str,
+    checkpoint: Option<&str>,
+) -> Result<(String, Vec<String>)> {
+    let anchor = checkpoint.unwrap_or(divergence);
+    let mut patch_head = base.to_owned();
+    let mut patches = commit_list(divergence, base)?;
     if checkpoint.is_some()
         || !git(["rev-list", "--merges", base, &format!("^{divergence}")])?.is_empty()
     {
-        if let Some(checkpoint) = &checkpoint {
+        if let Some(checkpoint) = checkpoint {
             let reviewed = git([
                 "log",
                 "--first-parent",
@@ -475,8 +414,7 @@ fn prepare(policy: &Policy, args: &[String]) -> Result<()> {
                 CHECKPOINT,
             ])?;
             require(
-                sha(&reviewed)
-                    && git(["show", &format!("{reviewed}:{CHECKPOINT}")])? == *checkpoint,
+                sha(&reviewed) && git(["show", &format!("{reviewed}:{CHECKPOINT}")])? == checkpoint,
                 "Cannot identify reviewed checkpoint tree",
             )?;
             git(["checkout", "--detach", anchor])?;
@@ -517,6 +455,82 @@ fn prepare(policy: &Policy, args: &[String]) -> Result<()> {
         patch_head = git(["rev-parse", "HEAD"])?;
         patches = commit_list(anchor, &patch_head)?;
     }
+    Ok((patch_head, patches))
+}
+fn reviewed_anchor(base: &str, upstream: &str) -> Result<(String, Option<String>)> {
+    let mut divergence = git(["merge-base", "--all", base, upstream])?;
+    require(sha(&divergence), "Ambiguous fork divergence")?;
+    if let Some(recorded) = prior_anchor(base)?
+        && !ancestor(&recorded, &divergence)?
+    {
+        require(
+            ancestor(&divergence, &recorded)?,
+            "Ambiguous fork divergence after upstream history rewrite",
+        )?;
+        divergence = recorded;
+    }
+    let checkpoint = if git(["ls-tree", base, "--", CHECKPOINT])?.is_empty() {
+        None
+    } else {
+        Some(git(["show", &format!("{base}:{CHECKPOINT}")])?)
+    };
+    if let Some(checkpoint) = &checkpoint {
+        require(
+            sha(checkpoint)
+                && ancestor(&divergence, checkpoint)?
+                && ancestor(checkpoint, upstream)?,
+            "Invalid reviewed-source checkpoint",
+        )?;
+    }
+    Ok((divergence, checkpoint))
+}
+fn prepare(policy: &Policy, args: &[String]) -> Result<()> {
+    let [repository, branch, upstream, base, mode, bundle, rest @ ..] = args else {
+        return Err("Invalid prepare arguments".into());
+    };
+    require(
+        rest.len() <= 1
+            && sha(upstream)
+            && sha(base)
+            && matches!(mode.as_str(), "reject" | "preserve"),
+        "Invalid candidate input",
+    )?;
+    let generated_input = rest.first().map_or("", String::as_str);
+    let remote = repo_url(repository)?;
+    let reference = branch_ref(branch)?;
+    require(git(["rev-parse", "HEAD"])? == *base, "Fork base changed")?;
+    git(["fetch", "--no-tags", &remote, &reference])?;
+    require(
+        ancestor(upstream, "FETCH_HEAD")?,
+        "Selected upstream no longer belongs to branch",
+    )?;
+    git(["config", "user.name", "github-actions[bot]"])?;
+    git([
+        "config",
+        "user.email",
+        "41898282+github-actions[bot]@users.noreply.github.com",
+    ])?;
+    let generated = generated_paths(policy, generated_input, base)?;
+    let (divergence, checkpoint) = reviewed_anchor(base, upstream)?;
+    let anchor = checkpoint.as_deref().unwrap_or(&divergence);
+    require(
+        git(["ls-tree", upstream, "--", CHECKPOINT])?.is_empty(),
+        "Upstream cannot provide the fork-owned reviewed-source checkpoint",
+    )?;
+    let drift = changed_ci(policy, anchor, upstream)?;
+    output("ci_drift", if drift.is_empty() { "false" } else { "true" })?;
+    require(
+        mode != "reject" || drift.is_empty(),
+        format!("Upstream CI changes require manual reconciliation: {drift:?}"),
+    )?;
+    let replay = Replay {
+        policy,
+        generated: &generated,
+        preserve: mode == "preserve",
+        checkpoint: checkpoint.is_some(),
+    };
+    let (patch_head, mut patches) =
+        normalized_patches(&replay, base, &divergence, checkpoint.as_deref())?;
     let absorbed: BTreeSet<_> = git(["cherry", upstream, &patch_head, anchor])?
         .lines()
         .filter_map(|s| s.strip_prefix("- ").map(str::to_owned))
@@ -782,25 +796,28 @@ fn observe(policy: &Policy, args: &[String]) -> Result<()> {
         "Observation crossed invalid time boundary",
     )?;
     save_state(&result["state"], Some(&attempt_commit))?;
-    let reviewed = if git(["ls-tree", "-r", "--name-only", &base, CHECKPOINT])?.is_empty() {
+    report_observation(&base, &tip, prefix, &result)
+}
+fn report_observation(base: &str, tip: &str, prefix: &str, result: &Value) -> Result<()> {
+    let reviewed = if git(["ls-tree", "-r", "--name-only", base, CHECKPOINT])?.is_empty() {
         None
     } else {
         let commit = git(["show", &format!("{base}:{CHECKPOINT}")])?;
         require(
-            sha(&commit) && reachable(&commit, &tip)?,
+            sha(&commit) && reachable(&commit, tip)?,
             "Reviewed source checkpoint no longer belongs to upstream history",
         )?;
         Some(commit)
     };
     let accepted = |commit: &str| -> Result<bool> {
-        Ok(ancestor(commit, &base)?
+        Ok(ancestor(commit, base)?
             || match &reviewed {
                 Some(r) => ancestor(commit, r)?,
                 None => false,
             })
     };
-    if prefix.is_empty() && accepted(&tip)? {
-        output("upstream", &tip)?;
+    if prefix.is_empty() && accepted(tip)? {
+        output("upstream", tip)?;
         return output("status", "current");
     }
     let Some(eligible) = result["eligible"].as_str() else {
@@ -809,7 +826,7 @@ fn observe(policy: &Policy, args: &[String]) -> Result<()> {
     };
     output("upstream", eligible)?;
     if !prefix.is_empty() {
-        let tag = str_field(&result, "eligibleTag")?;
+        let tag = str_field(result, "eligibleTag")?;
         let version = tag
             .strip_prefix(prefix)
             .ok_or("Invalid eligible release tag")?;

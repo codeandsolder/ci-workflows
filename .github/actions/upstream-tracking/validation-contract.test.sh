@@ -7,4 +7,5 @@ for snippet in 'git show "HEAD:$VALIDATOR" > "$RUNNER_TEMP/validate-upstream.sh"
 done
 [[ $validation == *'Run reviewed fork validation'*'Record exactly validated revision'* ]]
 [[ ! $validation =~ strict-plan|run-strict|rust-skills2|clone-regression ]]
-sed -n '/^  publish:/,$p' "$here/../../workflows/upstream-tracking.yml" | rg -q "needs.validate.result == 'success'"
+publication=$(sed -n '/^  publish:/,$p' "$here/../../workflows/upstream-tracking.yml")
+[[ $publication == *"needs.validate.result == 'success'"* ]]
