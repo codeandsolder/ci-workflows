@@ -63,7 +63,7 @@ runs:
         BASE: ${{ inputs.base }}
         HEAD: ${{ inputs.head }}
       run: |
-        node "$GITHUB_ACTION_PATH/../../../policy-wasm/cargo-affected.mjs" plan \
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/cargo-affected.sh" plan \
           "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" \
           "$GITHUB_WORKSPACE" "$POLICY" "$EVENT" "$BASE" "$HEAD" "$GITHUB_OUTPUT"
     - name: Run Cargo for affected packages
@@ -73,6 +73,6 @@ runs:
         PACKAGES: ${{ inputs.packages }}
         COMMAND: ${{ inputs.command }}
       run: |
-        node "$GITHUB_ACTION_PATH/../../../policy-wasm/cargo-affected.mjs" run \
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/cargo-affected.sh" run \
           "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" \
           "$GITHUB_WORKSPACE" "$PACKAGES" "$COMMAND"

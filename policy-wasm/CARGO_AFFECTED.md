@@ -52,7 +52,7 @@ appropriate location for Cargo build/check/clippy/test, Nextest, or cargo-ndk
 build. The host uses argument-vector process invocation, never a command shell.
 The action's mode=run should only execute if has_code is true.
 
-The provider's cargo-affected.test.mjs runs Git and Cargo against a disposable
+The provider's cargo-affected.test.sh runs Git and Cargo against a disposable
 two-crate workspace and compares the same compiled and distributed WASI binary.
 policy-wasm/src/cargo_affected.rs has focused unit tests covering dependency
 closure, WIT-style triggers, unknown files, ignored paths, non-PR full builds,

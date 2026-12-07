@@ -48,9 +48,10 @@ jobs:
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         run: >-
           node --test
-          scripts/nightly-toolchain.test.mjs scripts/verify-provider-ci.test.mjs
-          languages/wgsl/compiler.test.mjs
+          scripts/verify-provider-ci.test.mjs
           .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
+      - run: bash scripts/nightly-toolchain.test.sh
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh

@@ -15,14 +15,14 @@ conditions are recorded as skipped, not silently discarded.
 From a checkout of the provider, inspect a caller's plan:
 
 ~~~sh
-node policy-wasm/ci-plan.mjs plan policy-wasm/module.json /caller BASE_SHA HEAD_SHA main
+(cd /caller && bash /provider/policy-wasm/host.sh ci-plan plan BASE_SHA HEAD_SHA main)
 ~~~
 
 Resolve a pinned reusable workflow's typed string/boolean/number inputs,
 defaults and nested immutable shared workflow/action references:
 
 ~~~sh
-node policy-wasm/ci-plan.mjs contract policy-wasm/module.json /caller /provider/workflow.yml '{"allow-test-panics":"true"}'
+(cd /caller && bash /provider/policy-wasm/host.sh ci-plan contract /provider/workflow.yml '{"allow-test-panics":"true"}')
 ~~~
 
 The local Linux host adapter consumes the plan and the same pinned scripts
@@ -46,7 +46,7 @@ logs the compiler version and the verified report. Independently validate
 a saved report against the same immutable Git candidate:
 
 ~~~sh
-node /provider/policy-wasm/ci-plan.mjs verify /provider/policy-wasm/module.json /caller report.json
+(cd /caller && bash /provider/policy-wasm/host.sh ci-plan verify report.json)
 ~~~
 
 This is execution completeness verification for a trusted runner, not a
@@ -96,7 +96,7 @@ implementation scripts rather than claiming complete hosted parity.
 ## Shared compiler policy
 
 `toolchain` is a JSON-input WASI operation used by the native planner and
-`resolve-rust-toolchain/select.mjs`. It owns native TOML pin parsing, routine
+`policy-wasm/toolchain.sh`. It owns native TOML pin parsing, routine
 versus release compiler selection, strict Gregorian dates, HTTP publication
 headers, and the 72-hour minimum age. The Node host supplies only immutable
 manifest text, the authoritative Last-Modified header, and the current UTC

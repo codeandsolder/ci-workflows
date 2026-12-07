@@ -22,7 +22,7 @@ if [[ ${1:-} == --native-context ]]; then
     shift 2
 fi
 provider=$(cd -- "$(dirname -- "$0")/.." && pwd)
-planner="$provider/policy-wasm/ci-plan.mjs"
+planner="$provider/policy-wasm/host.sh"
 module="$provider/policy-wasm/module.json"
 root=$(git rev-parse --show-toplevel)
 cd "$root"
@@ -54,7 +54,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export GITHUB_WORKSPACE="$root" RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary.md"
-node "$planner" plan "$module" "$root" "$base" "$head" "$branch" >"$scratch/plan.json"
+bash "$planner" --module "$module" ci-plan plan "$base" "$head" "$branch" >"$scratch/plan.json"
 jq -c '{base,head,branch,jobs:[.jobs[]|{id,kind,ref}],skipped}' "$scratch/plan.json"
 for required in "$@"; do
     jq -e --arg kind "$required" 'any(.jobs[]; .kind==$kind)' "$scratch/plan.json" >/dev/null || { echo "missing required CI operation: $required" >&2; exit 2; }
@@ -86,7 +86,7 @@ skills_checkout() {
 # The module resolves typed defaults and exact nested workflow references.
 resolve_contract() {
     local file=$1
-    contract=$(node "$planner" contract "$module" "$root" "$file" "$(jq -c .options <<<"$entry")")
+    contract=$(bash "$planner" --module "$module" ci-plan contract "$file" "$(jq -c .options <<<"$entry")")
 }
 only_inputs() {
     local allowed actual
@@ -117,7 +117,7 @@ dependencies() {
 }
 metadata_dependencies() (
     local channel
-    channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$shared")
+    channel=$(bash "$shared/policy-wasm/toolchain.sh" "$shared/policy-wasm/module.json" resolve routine "" "$shared")
     rustc "+$channel" --version
     export RUSTUP_TOOLCHAIN="$channel"
     dependencies "$1"
@@ -126,7 +126,7 @@ compiler() {
     : "${RUSTC_WRAPPER:?managed sccache required}"
     : "${RUSTUP_TOOLCHAIN:?campaign compiler required}"
     local requested=$1 actual
-    actual=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "$requested" "$root")
+    actual=$(bash "$shared/policy-wasm/toolchain.sh" "$shared/policy-wasm/module.json" resolve routine "$requested" "$root")
     [[ "$actual" == "$RUSTUP_TOOLCHAIN" ]] || fail "local compiler $RUSTUP_TOOLCHAIN differs from $actual"
     rustc "+$actual" --version
 }
@@ -211,8 +211,8 @@ source_job() {
     fi
     if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then
         : "${RUSTC_WRAPPER:?managed sccache required}"
-        [[ -f "$shared/.github/actions/resolve-rust-toolchain/select.mjs" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
-        channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$root" "$shared")
+        [[ -f "$shared/policy-wasm/toolchain.sh" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
+        channel=$(bash "$shared/policy-wasm/toolchain.sh" "$shared/policy-wasm/module.json" resolve routine "" "$root" "$shared")
         rustc "+$channel" --version
         cargo "+$channel" run --locked --manifest-path "$shared/languages/wgsl/Cargo.toml" --target-dir "$scratch/wgsl-$ref" -- "$root" "$manifest"
     fi
@@ -503,7 +503,7 @@ compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
 if [[ -n "$compiler_channel" ]]; then [[ "$compiler_channel" == "$RUSTUP_TOOLCHAIN" ]]; rustc +"$RUSTUP_TOOLCHAIN" -vV; fi
 jq -n --arg compiler "$compiler_channel" --slurpfile plan "$scratch/plan.json" --slurpfile results "$scratch/results.json" \
     '{plan:$plan[0],base:$plan[0].base,head:$plan[0].head,compiler:(if $compiler=="" then null else $compiler end),results:$results[0]}' >"$scratch/report.json"
-node "$planner" verify "$module" "$root" "$scratch/report.json"
+bash "$planner" --module "$module" ci-plan verify "$scratch/report.json"
 if [[ -n "$native_context" ]]; then
     [[ -f "$scratch/native-context.json" ]] || fail "no routine native build context"
     # Emit only after every required job and exact-plan verification passed.
