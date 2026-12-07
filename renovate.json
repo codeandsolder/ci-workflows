@@ -17,6 +17,20 @@
         "pinDigest"
       ],
       "enabled": false
+    },
+    {
+      "description": "Promote provider self-pins together using the seven-day first-parent main quarantine.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "/^codeandsolder\\/ci-workflows(?:\\/|$)/"
+      ],
+      "matchUpdateTypes": [
+        "digest",
+        "pinDigest"
+      ],
+      "enabled": false
     }
   ]
 }

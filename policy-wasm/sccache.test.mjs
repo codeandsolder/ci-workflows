@@ -86,12 +86,13 @@ ${checkout ? `      - uses: actions/checkout@${pin}
   }
 });
 
-test('provider workflows never reference their own previous commit', () => {
+test('only the provider entrypoint may reference a pinned previous provider revision', () => {
   const root = path.resolve(provider, '..', '.github');
   for (const directory of ['workflows', 'actions']) {
     for (const entry of readdirSync(path.join(root, directory), {recursive: true, withFileTypes: true})) {
       if (!entry.isFile() || !/\.ya?ml$/.test(entry.name)) continue;
       const file = path.join(entry.parentPath, entry.name);
+      if (file === path.join(root, 'workflows', 'provider-ci.yml')) continue;
       assert.doesNotMatch(readFileSync(file, 'utf8'), /uses:\s*codeandsolder\/ci-workflows\//, file);
     }
   }

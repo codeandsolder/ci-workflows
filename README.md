@@ -466,13 +466,12 @@ jobs:
 
 The root config is the only file expected by this contract. Keep the normal product build, lint, test, cross-platform and release gates for PRs that change source, Cargo manifests/lockfiles, CI workflows or release configuration. For workflows without required check names, `pull_request.paths-ignore: [renovate.json]` can avoid launching an expensive product matrix on an exclusively config-only PR; any other modified file still causes it to run. If a required GitHub check would be skipped and left pending, use a job-level detection/skip strategy instead of filtering away that required workflow. Never use an empty JSON syntax check as a substitute for the actual Renovate validator.
 
-The provider's own [`provider-ci.yml`](.github/workflows/provider-ci.yml) runs its full Linux/ARM/macOS/Windows matrix only when shared sccache implementation, smoke fixtures, or the smoke workflow itself change; manual dispatch remains available. Renovate preset edits run the dedicated policy-invariants and upstream validator checks, without exercising unrelated cache platforms.
+The provider uses the same shared CI as downstream consumers, pinned to one immutable first-parent main revision at least seven elapsed days old. Its candidate-specific integration checks share one Linux runner; genuine cross-container, artifact sharding, and cross-run cache tests are selected only for their implementation contracts. No automatic macOS, Windows, or ARM runner matrix.
 
 
 ## Rust sccache policy
 
-Provider-owned workflows execute cache actions from their own exact checkout
-instead of pinning their previous commit. The WASI policy permits those local
+Routine provider validation calls the quarantined shared workflow revision. Candidate-specific integration tests and reusable workflow internals execute cache actions from their own exact checkout. The WASI policy permits those local
 actions only for the provider repository, after a SHA-pinned checkout of the
 provider itself or the exact reusable workflow repository/revision. Consumer
 repositories still require SHA-pinned external canonical actions or a shared
@@ -808,7 +807,7 @@ are required. Stable or independently pinned release compatibility jobs stay sep
 
 ### Provider CI scheduling
 
-The provider has one authoritative validation workflow, with one immutable Git-tree classification for all suites. Compatible Linux checks share one checkout and runner; native Rust policy tests run once in the strict Rust job. The portable runtime smoke validates the freshly built and checked-in modules once per distinct binary. Hosted matrix/cache/artifact integration jobs are allocated only for their relevant input contracts. The single terminal gate verifies successful required jobs and exactly expected skips; reusable consumer interfaces remain unchanged.
+The provider has one authoritative validation workflow. It uses a single seven-day-quarantined SHA of its own shared Rust, clone, source-quality, Renovate and merge-gate workflows. Candidate contract tests share one Linux runner. Native policy tests execute once in the pinned strict Rust workflow. The portable smoke tests each distinct binary once. Independent hosted integration jobs are reserved for the contracts that need a separate environment. Promote all provider workflow pins together with git fetch origin main && node scripts/promote-provider-ci.mjs --promote; CI rejects any non-first-parent, mixed or less-than-seven-day-old pin. Renovate is prevented from advancing the self pins independently; ordinary consumer pins are unaffected.
 
 ### Fleet dependency reports
 
