@@ -38,7 +38,7 @@ fixture() {
 }
 
 prepare() {
-  GITHUB_OUTPUT="$output" node "$here/prepare.mjs" example/project main "$selected" "$base" "$1" "$bundle" "${2:-}"
+  GITHUB_OUTPUT="$output" bash "$here/../../../policy-wasm/host.sh" prepare example/project main "$selected" "$base" "$1" "$bundle" "${2:-}"
 }
 
 verify() {
@@ -304,9 +304,9 @@ prepare preserve artifact.bin
 source=$(git rev-parse HEAD)
 cmp artifact.bin <(printf 'upstream artifact\0')
 printf 'regenerated artifact\0' > artifact.bin
-GITHUB_OUTPUT="$output" node "$here/generated.mjs" commit "$source" "$base" artifact.bin "$bundle.new"
+GITHUB_OUTPUT="$output" bash "$here/../../../policy-wasm/host.sh" generated commit "$source" "$base" artifact.bin "$bundle.new"
 head=$(git rev-parse HEAD)
-node "$here/generated.mjs" verify "$source" "$head" artifact.bin
+bash "$here/../../../policy-wasm/host.sh" generated verify "$source" "$head" artifact.bin
 mv "$bundle.new" "$bundle"
 verify
 

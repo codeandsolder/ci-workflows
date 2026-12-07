@@ -16,6 +16,9 @@ mod stable_review;
 #[path = "../tests/native/fixture.rs"]
 mod test_fixture;
 mod toolchain;
+mod upstream_health;
+mod upstream_outcome;
+mod upstream_policy;
 mod workflow;
 mod workflow_inputs;
 mod workspace;
@@ -57,6 +60,22 @@ fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
         }
         "clones-annotation-diff" => {
             clones::emit_proof()?;
+            return Ok(true);
+        }
+        "upstream-ci-paths"
+        | "upstream-generated-paths"
+        | "upstream-claim"
+        | "upstream-observation"
+        | "upstream-releases" => {
+            upstream_policy::execute(policy)?;
+            return Ok(true);
+        }
+        "upstream-health" => {
+            upstream_health::execute()?;
+            return Ok(true);
+        }
+        "upstream-outcome" => {
+            upstream_outcome::execute()?;
             return Ok(true);
         }
         "quarantine-diff" => {

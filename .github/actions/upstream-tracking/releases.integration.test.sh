@@ -47,7 +47,7 @@ cd "$root/fork"
 # The default branch has a later untagged commit: release mode must ignore it.
 git -C "$root/upstream" commit -qm unreleased --allow-empty
 observe() {
-  PATH="$root/bin:$PATH" GITHUB_OUTPUT="$root/$1" node "$here/observe.mjs" example/project main crate-v
+  PATH="$root/bin:$PATH" GITHUB_OUTPUT="$root/$1" bash "$here/../../../policy-wasm/host.sh" observe example/project main crate-v
 }
 observe first
 test "$(sed -n 's/^status=//p' "$root/first")" = quarantined
@@ -55,13 +55,7 @@ test "$(sed -n 's/^tip=//p' "$root/first")" = "$upstream"
 # Advance the fixture's observation time, without sleeping three days.
 git fetch -q origin refs/heads/automation/upstream-observations
 old=$(git rev-parse FETCH_HEAD)
-blob=$(git show "$old:observations.json" | node -e '
-  const state = JSON.parse(require("fs").readFileSync(0));
-  const elapsed = 4 * 86400000;
-  state.lastAttempt -= elapsed;
-  for (const item of state.observations) item.firstObserved -= elapsed;
-  console.log(JSON.stringify(state));
-' | git hash-object -w --stdin)
+blob=$(git show "$old:observations.json" | jq '.lastAttempt -= (4 * 86400000) | .observations |= map(.firstObserved -= (4 * 86400000))' | git hash-object -w --stdin)
 tree=$(printf '100644 blob %s\tobservations.json\n' "$blob" | git mktree)
 state=$(git commit-tree "$tree" -p "$old" -m "Age observation fixture")
 git push -q origin "$state:refs/heads/automation/upstream-observations"
@@ -70,7 +64,7 @@ test "$(sed -n 's/^status=//p' "$root/mature")" = current
 test "$(sed -n 's/^upstream=//p' "$root/mature")" = "$upstream"
 test "$(sed -n 's/^release_tag=//p' "$root/mature")" = crate-v7.3.0
 test "$(sed -n 's/^downstream_tag=//p' "$root/mature")" = v7.3.0
-publish() { PATH="$root/bin:$PATH" node "$here/releases.mjs" publish fork/project example/project crate-v crate-v7.3.0 "$upstream" "$1" main; }
+publish() { PATH="$root/bin:$PATH" bash "$here/../../../policy-wasm/host.sh" releases publish fork/project example/project crate-v crate-v7.3.0 "$upstream" "$1" main; }
 reject() { if "$@" >"$root/error" 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi; }
 reject publish "$upstream" # fork head is not the requested SHA
 publish "$head"

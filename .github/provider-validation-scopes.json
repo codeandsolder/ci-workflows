@@ -150,6 +150,13 @@
   ],
   "upstream-tracking-test": [
     ".github/actions/upstream-tracking/**",
-    ".github/workflows/upstream-tracking*.yml"
+    ".github/workflows/upstream-tracking*.yml",
+    ".github/actions/install-ci-host/**",
+    "policy-wasm/src/host/**",
+    "policy-wasm/src/upstream_*.rs",
+    "policy-wasm/host*",
+    "policy-wasm/build-host.sh",
+    "policy-wasm/package-host.sh",
+    "policy-wasm/install-host.sh"
   ]
 }
