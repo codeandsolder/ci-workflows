@@ -21,7 +21,6 @@ const COMMON_PATHS: &[&str] = &[
     "policy-wasm/src/merge_gate.rs",
     "policy-wasm/tests/native/git_validation.rs",
     "policy-wasm/run.sh",
-    "policy-wasm/native.sha256",
 ];
 
 fn git(root: &Path, args: &[&str]) -> std::io::Result<Output> {
@@ -280,8 +279,10 @@ pub fn changed_validation(root: &Path, args: &[String]) -> Result<u8> {
     } else {
         base_or_event.clone()
     };
-    if github && commit_id(&base) && !has_commit(root, &base) {
-        if !git(
+    if github
+        && commit_id(&base)
+        && !has_commit(root, &base)
+        && !git(
             root,
             &[
                 "fetch",
@@ -292,9 +293,8 @@ pub fn changed_validation(root: &Path, args: &[String]) -> Result<u8> {
             ],
         )
         .is_ok_and(|output| output.status.success())
-        {
-            eprintln!("Path-scoped validation: baseline fetch unavailable; qualifying fully");
-        }
+    {
+        eprintln!("Path-scoped validation: baseline fetch unavailable; qualifying fully");
     }
     if !github && !has_commit(root, &base) {
         return Err("Local baseline must be an immutable commit".into());

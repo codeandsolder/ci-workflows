@@ -424,6 +424,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, not(target_os = "wasi")))]
+#[cfg(test)]
 #[path = "../tests/native/clones.rs"]
 mod acceptance;

@@ -55,8 +55,6 @@ jobs:
             .github/actions/resolve-rust-toolchain
             policy-wasm
             rust-toolchain.toml
-            languages/detect.mjs
-            languages/run.mjs
             languages/tools
             languages/wgsl
             languages/java

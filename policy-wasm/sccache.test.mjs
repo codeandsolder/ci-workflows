@@ -9,7 +9,7 @@ import {workspace, write} from './test-workspace.mjs';
 
 const provider = fileURLToPath(new URL('.', import.meta.url));
 const module = path.resolve(process.argv[2] ??
-  fileURLToPath(new URL('module.json', import.meta.url)));
+  fileURLToPath(new URL('run.sh', import.meta.url)));
 const golden = JSON.parse(readFileSync(
   new URL('tests/golden/rust-ci-sccache.json', import.meta.url), 'utf8'));
 assert.equal(golden.schema, 1);
@@ -18,9 +18,9 @@ assert.equal(golden.cases.filter(item => !item.expected.length).length, 13);
 assert.equal(golden.cases.filter(item => item.expected.length).length, 35);
 
 function run(root, strictRef, repository = "") {
-  const args = [path.join(provider, 'run.mjs'), module, 'sccache', root];
+  const args = [ 'sccache', root];
   args.push(strictRef ?? "", repository);
-  const result = spawnSync(process.execPath, args, {
+  const result = spawnSync(module, args, {
     encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
   });
   if (result.error) throw result.error;

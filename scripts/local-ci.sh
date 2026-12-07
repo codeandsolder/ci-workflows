@@ -17,8 +17,7 @@ if [[ ${1:-} == --native-context ]]; then
     shift 2
 fi
 provider=$(cd -- "$(dirname -- "$0")/.." && pwd)
-planner="$provider/policy-wasm/ci-plan.mjs"
-module="$provider/policy-wasm/module.json"
+planner="$provider/policy-wasm/run.sh"
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 head=$(git rev-parse HEAD)
@@ -49,7 +48,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export GITHUB_WORKSPACE="$root" RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary.md"
-node "$planner" plan "$module" "$root" "$base" "$head" "$branch" >"$scratch/plan.json"
+bash "$planner" plan-ci "$root" plan "$base" "$head" "$branch" >"$scratch/plan.json"
 jq -c '{base,head,branch,jobs:[.jobs[]|{id,kind,ref}],skipped}' "$scratch/plan.json"
 for required in "$@"; do
     jq -e --arg kind "$required" 'any(.jobs[]; .kind==$kind)' "$scratch/plan.json" >/dev/null || { echo "missing required CI operation: $required" >&2; exit 2; }
@@ -78,7 +77,7 @@ skills_checkout() {
 # The module resolves typed defaults and exact nested workflow references.
 resolve_contract() {
     local file=$1
-    contract=$(node "$planner" contract "$module" "$root" "$file" "$(jq -c .options <<<"$entry")")
+    contract=$(bash "$planner" workflow-contract "$root" "$file" "$(jq -c .options <<<"$entry")")
 }
 only_inputs() {
     local allowed actual
@@ -109,7 +108,7 @@ dependencies() {
 }
 metadata_dependencies() (
     local channel
-    channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$shared")
+    channel=$(bash "$shared/policy-wasm/run.sh" resolve-toolchain "$shared" routine "")
     rustc "+$channel" --version
     export RUSTUP_TOOLCHAIN="$channel"
     dependencies "$1"
@@ -118,7 +117,7 @@ compiler() {
     : "${RUSTC_WRAPPER:?managed sccache required}"
     : "${RUSTUP_TOOLCHAIN:?campaign compiler required}"
     local requested=$1 actual
-    actual=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "$requested" "$root")
+    actual=$(bash "$shared/policy-wasm/run.sh" resolve-toolchain "$root" routine "$requested")
     [[ "$actual" == "$RUSTUP_TOOLCHAIN" ]] || fail "local compiler $RUSTUP_TOOLCHAIN differs from $actual"
     rustc "+$actual" --version
 }
@@ -133,10 +132,10 @@ strict_policy() {
     local strict_ref=$1 remote repository
     RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI="$(input ban-python-outside-ci)" \
         RUST_SKILLS2_PYTHON_CI_PATHS="$(input python-ci-paths)" bash "$gate/scripts/strict_python.sh"
-    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+    bash "$shared/policy-wasm/run.sh" concurrency "$root"
     remote=$(git remote get-url origin)
     repository=${remote%.git}; repository=${repository##*github.com/}; repository=${repository##*github.com:}
-    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" sccache "$root" "$strict_ref" "$repository"
+    bash "$shared/policy-wasm/run.sh" sccache "$root" "$strict_ref" "$repository"
 }
 strict_job() {
     local strict_ref=$1 policy_ref dep_ref inline_ref directory args panics requested
@@ -183,19 +182,19 @@ source_job() {
     local -a format
     resolve_contract "$shared/.github/workflows/source-quality.yml"
     only_inputs java shell shell-format javascript wgsl python-quality
-    node "$shared/languages/detect.mjs" "$root" "$manifest"
+    bash "$shared/policy-wasm/run.sh" detect-languages "$root" "$manifest"
     if [[ "$(input java)" == true ]] && jq -e .has_java "$manifest" >/dev/null; then fail "Java quality host adapter unavailable"; fi
     if [[ "$(input shell)" == true ]] && jq -e .has_shell "$manifest" >/dev/null; then
         binary=$(quality_tool shellcheck)
-        node "$shared/languages/run.mjs" shellcheck "$manifest" "$binary"
+        bash "$shared/policy-wasm/run.sh" run-quality "$root" shellcheck "$manifest" "$binary"
         binary=$(quality_tool shfmt)
         format=()
         if [[ "$(input shell-format)" == true ]]; then format=(--format); fi
-        node "$shared/languages/run.mjs" shfmt "$manifest" "$binary" "${format[@]}"
+        bash "$shared/policy-wasm/run.sh" run-quality "$root" shfmt "$manifest" "$binary" "${format[@]}"
     fi
     if [[ "$(input javascript)" == true ]] && jq -e .has_javascript "$manifest" >/dev/null; then
         binary=$(quality_tool oxlint)
-        node "$shared/languages/run.mjs" javascript "$manifest" "$binary"
+        bash "$shared/policy-wasm/run.sh" run-quality "$root" javascript "$manifest" "$binary"
     fi
     if [[ "$(input python-quality)" == true ]] && jq -e .has_python "$manifest" >/dev/null; then
         skills_checkout "$(reference codeandsolder/rust-skills2/.github/actions/python-strict)"
@@ -203,8 +202,8 @@ source_job() {
     fi
     if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then
         : "${RUSTC_WRAPPER:?managed sccache required}"
-        [[ -f "$shared/.github/actions/resolve-rust-toolchain/select.mjs" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
-        channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$root" "$shared")
+        [[ -f "$shared/policy-wasm/run.sh" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
+        channel=$(bash "$shared/policy-wasm/run.sh" resolve-toolchain "$root" routine "" "$shared")
         rustc "+$channel" --version
         cargo "+$channel" run --locked --manifest-path "$shared/languages/wgsl/Cargo.toml" --target-dir "$scratch/wgsl-$ref" -- "$root" "$manifest"
     fi
@@ -396,7 +395,7 @@ rust_job() {
     if [[ -n "$plain_suites" ]]; then plain_suite_job "$plain_suites"; fi
     if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
     if [[ -n "$changed_commands" ]]; then
-        node "$shared/.github/scripts/changed-validation.mjs" commits "$base" "$head" "$changed_commands"
+        bash "$shared/policy-wasm/run.sh" changed-validation "$root" commits "$base" "$head" "$changed_commands"
     fi
 }
 # Resolve and execute one immutable job in a separate scratch namespace.
@@ -430,13 +429,13 @@ local_ci_run_job() {
         quarantine)
             # The local branch-push plan owns the exact comparison SHA.
             [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
-            node "$shared/policy-wasm/quarantine.mjs" "$shared/policy-wasm/module.json" "$base" 72 auto
+            node "$shared/policy-wasm/quarantine.mjs" "$shared/policy-wasm/run.sh" "$base" 72 auto
             ;;
         workflow-concurrency)
             resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"
             only_inputs runner
             require_input runner auto
-            node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+            bash "$shared/policy-wasm/run.sh" concurrency "$root"
             binary=$(quality_tool actionlint)
             bash "$shared/languages/actionlint/run.sh" "$root" "$binary" "$shared/languages/actionlint/actionlint.yaml"
             ;;
@@ -450,7 +449,7 @@ local_ci_run_job() {
         merge-gate)
             resolve_contract "$shared/.github/workflows/merge-gate.yml"
             only_inputs needs-json expected-results
-            NEEDS_JSON="$(input needs-json)" EXPECTED_RESULTS="$(input expected-results)" node "$shared/.github/actions/merge-gate/run.mjs"
+            NEEDS_JSON="$(input needs-json)" EXPECTED_RESULTS="$(input expected-results)" bash "$shared/policy-wasm/run.sh" merge-gate "$root"
             ;;
         *) fail "unsupported invocation: $kind" ;;
     esac
@@ -488,7 +487,7 @@ compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
 if [[ -n "$compiler_channel" ]]; then [[ "$compiler_channel" == "$RUSTUP_TOOLCHAIN" ]]; rustc +"$RUSTUP_TOOLCHAIN" -vV; fi
 jq -n --arg compiler "$compiler_channel" --slurpfile plan "$scratch/plan.json" --slurpfile results "$scratch/results.json" \
     '{plan:$plan[0],base:$plan[0].base,head:$plan[0].head,compiler:(if $compiler=="" then null else $compiler end),results:$results[0]}' >"$scratch/report.json"
-node "$planner" verify "$module" "$root" "$scratch/report.json"
+bash "$planner" plan-ci "$root" verify "$scratch/report.json"
 if [[ -n "$native_context" ]]; then
     [[ -f "$scratch/native-context.json" ]] || fail "no routine native build context"
     # Emit only after every required job and exact-plan verification passed.

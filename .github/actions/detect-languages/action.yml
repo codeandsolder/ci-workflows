@@ -43,5 +43,5 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        node "$GITHUB_ACTION_PATH/../../../languages/detect.mjs" \
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" detect-languages \
           "${{ inputs.source-root }}" "${{ inputs.manifest }}" "$GITHUB_OUTPUT"

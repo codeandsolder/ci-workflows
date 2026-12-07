@@ -20,11 +20,10 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/rust-release-review.mjs
-            policy-wasm/module.json
-            policy-wasm/module.wasm.gz
-            policy-wasm/module.mjs
             policy-wasm/bridge.mjs
-            policy-wasm/run.mjs
+            policy-wasm/run.sh
+            policy-wasm/native.sha256
+            policy-wasm/ci-policy-linux-x86_64.gz
             policy-wasm/workspace.mjs
           sparse-checkout-cone-mode: false
       - name: Queue review for the current stable release

@@ -1,7 +1,7 @@
 
-# The WASM provenance manifest hashes these exact source bytes. Never let
+# The native policy provenance manifest hashes these exact source bytes. Never let
 # checkout newline conversion change the digest on another host.
 /policy-wasm/Cargo.toml -text
 /policy-wasm/Cargo.lock -text
-/policy-wasm/build.mjs -text
+/policy-wasm/build-native.sh -text
 /policy-wasm/src/** -text

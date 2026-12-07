@@ -1,9 +1,9 @@
 # Shared affected-package CI policy
 
 The cargo-affected composite action runs package-impact decisions in the
-digest-pinned shared Rust/WASI policy module. Only Git and Cargo invocation,
+digest-pinned native Rust policy. Git and Cargo invocation,
 JSON input/output transport and spawning the final Cargo command execute on the
-host. The consumer does not compile the policy module or install Python.
+native executable. The consumer does not compile the policy or install a language runtime.
 
 Use one immutable codeandsolder/ci-workflows commit for all plan and run
 invocations. The caller's own .github/cargo-affected.json declares its
@@ -47,13 +47,13 @@ Caller example (replace COMMIT with an immutable provider SHA):
 For a downstream job with needs: prepare, use mode: run and pass
 packages: ${{ needs.prepare.outputs.affected_packages }} with a JSON command
 array such as command: '["cargo","nextest","run","--no-tests=pass"]'.
-The WASM guest validates package names and inserts -p PACKAGE in the
+The native policy validates package names and inserts -p PACKAGE in the
 appropriate location for Cargo build/check/clippy/test, Nextest, or cargo-ndk
 build. The host uses argument-vector process invocation, never a command shell.
 The action's mode=run should only execute if has_code is true.
 
-The provider's cargo-affected.test.mjs runs Git and Cargo against a disposable
-two-crate workspace and compares the same compiled and distributed WASI binary.
+The provider native tests run Git and Cargo against a disposable
+two-crate workspace.
 policy-wasm/src/cargo_affected.rs has focused unit tests covering dependency
 closure, WIT-style triggers, unknown files, ignored paths, non-PR full builds,
 Windows path normalization and invalid package names.
@@ -61,18 +61,15 @@ Windows path normalization and invalid package names.
 
 ## Reproducible release policy artifact
 
-Build the portable module with the managed command
-node policy-wasm/build.mjs /ABSOLUTE/TARGET_DIR.
-This uses the managed Cargo wrapper and -Zlocation-detail=none on the
-repository-pinned nightly compiler. The Rust caller-location default embeds
-absolute registry checkout and worker build paths into runtime WASM data;
-different local and GitHub runner paths otherwise cause a false SHA256
-mismatch despite identical policy logic. This setting is limited to the
-release policy module and retains ordinary native-test compiler diagnostics.
-Two checkout locations were verified to produce byte-identical WASM with it.
+Build and package using the mandatory managed Cargo cache and the pinned nightly:
 
-Then package with:
-node policy-wasm/package.mjs pack /ABSOLUTE/TARGET_DIR/wasm32-wasip1/release/ci-policy.wasm nightly-YYYY-MM-DD.
-The build command itself is included in the policy source digest. GitHub
-Actions uses the same build entrypoint and still verifies exact rebuilt bytes
-against the bundled module; do not relax this integrity check.
+~~~sh
+bash policy-wasm/build-native.sh /ABSOLUTE/TARGET_DIR
+bash policy-wasm/package-native.sh pack /ABSOLUTE/TARGET_DIR/x86_64-unknown-linux-musl/release/ci-policy nightly-YYYY-MM-DD
+~~~
+
+The bundle is a stripped static Linux x86-64 executable, not a WASM module.
+The source digest covers the locked Cargo graph, build recipe and Rust source;
+the executable has its own verified SHA256. Hosted CI rebuilds and checks
+the bytes with the same compiler and exercises a distinct compiler build
+when necessary. Keep ordinary native-test compiler diagnostics intact.

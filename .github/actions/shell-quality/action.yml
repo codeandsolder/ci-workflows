@@ -16,7 +16,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" shellcheck "$RUNNER_TEMP/shellcheck"
     - name: Check Bash and POSIX shell issues
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/../../../languages/run.mjs" shellcheck "${{ inputs.manifest }}" "$RUNNER_TEMP/shellcheck/shellcheck"
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" run-quality "$GITHUB_WORKSPACE" shellcheck "${{ inputs.manifest }}" "$RUNNER_TEMP/shellcheck/shellcheck"
     - name: Install pinned shfmt
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" shfmt "$RUNNER_TEMP/shfmt"
@@ -25,9 +25,9 @@ runs:
       run: |
         set -euo pipefail
         if [[ "${{ inputs.shell-format }}" == true ]]; then
-          node "$GITHUB_ACTION_PATH/../../../languages/run.mjs" shfmt \
+          bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" run-quality "$GITHUB_WORKSPACE" shfmt \
             "${{ inputs.manifest }}" "$RUNNER_TEMP/shfmt/shfmt" --format
         else
-          node "$GITHUB_ACTION_PATH/../../../languages/run.mjs" shfmt \
+          bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" run-quality "$GITHUB_WORKSPACE" shfmt \
             "${{ inputs.manifest }}" "$RUNNER_TEMP/shfmt/shfmt"
         fi

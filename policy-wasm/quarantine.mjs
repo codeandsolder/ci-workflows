@@ -9,7 +9,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { workspace } from './workspace.mjs';
 
 const utf8 = new TextDecoder('utf-8', {fatal: true});
-const runner = fileURLToPath(new URL('./run.mjs', import.meta.url));
 
 function command(root, bin, args, input) {
   const result = spawnSync(bin, args, {cwd: root, input, maxBuffer: 128 * 1024 * 1024});
@@ -108,7 +107,7 @@ export function gather(root, ref, selector) {
 }
 
 export function guest(module, root, mode, input) {
-  return JSON.parse(command(root, process.execPath, [runner, module, mode, root], JSON.stringify(input)));
+  return JSON.parse(command(root, module, [mode, root], JSON.stringify(input)));
 }
 
 function publication(timestamp) {

@@ -28,9 +28,13 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
-          sparse-checkout: .github/actions/merge-gate
+          sparse-checkout: |
+            policy-wasm/run.sh
+            policy-wasm/native.sha256
+            policy-wasm/ci-policy-linux-x86_64.gz
+          sparse-checkout-cone-mode: false
       - name: Verify native dependency outcomes
         env:
           NEEDS_JSON: ${{ inputs.needs-json }}
           EXPECTED_RESULTS: ${{ inputs.expected-results }}
-        run: node .github/actions/merge-gate/run.mjs
+        run: bash policy-wasm/run.sh merge-gate "$GITHUB_WORKSPACE"

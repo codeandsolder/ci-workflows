@@ -6,16 +6,18 @@ mod ci_plan;
 mod clones;
 mod concurrency;
 mod expressions;
-#[cfg(not(target_os = "wasi"))]
 mod git_validation;
+mod language_quality;
 mod merge_gate;
+mod process;
+mod provider_pin;
 mod quarantine;
 mod renovate_recheck;
 mod runner_admission;
 mod rust_tests;
 mod shell;
 mod stable_review;
-#[cfg(all(test, not(target_os = "wasi")))]
+#[cfg(test)]
 #[path = "../tests/native/fixture.rs"]
 mod test_fixture;
 mod toolchain;
@@ -80,38 +82,78 @@ fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
     Ok(false)
 }
 
+fn native_command(
+    policy: &str,
+    root: &Path,
+    args: &mut impl Iterator<Item = String>,
+) -> Result<Option<ExitCode>, Box<dyn Error>> {
+    if policy == "merge-gate" {
+        return match merge_gate::execute() {
+            Ok(()) => Ok(Some(ExitCode::SUCCESS)),
+            Err(problem) => {
+                eprintln!("Merge gate: {problem}");
+                Ok(Some(ExitCode::from(1)))
+            }
+        };
+    }
+    match policy {
+        "plan-ci" => {
+            ci_plan::native_cli(root, &args.collect::<Vec<_>>())?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        "workflow-contract" => {
+            workflow_inputs::native_cli(&args.collect::<Vec<_>>())?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        "cargo-affected" => {
+            return Ok(Some(ExitCode::from(cargo_affected::native_cli(
+                root,
+                &args.collect::<Vec<_>>(),
+            )?)));
+        }
+        "verify-provider-pin" => {
+            provider_pin::execute(root)?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        "resolve-toolchain" => {
+            toolchain::resolve_cli(root, &args.collect::<Vec<_>>())?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        "detect-languages" => {
+            language_quality::detect_cli(root, &args.collect::<Vec<_>>())?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        "run-quality" => {
+            return Ok(Some(ExitCode::from(language_quality::run_cli(
+                root,
+                &args.collect::<Vec<_>>(),
+            )?)));
+        }
+        "provider-scope" => {
+            git_validation::provider_scope(root)?;
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        "changed-validation" => {
+            return Ok(Some(ExitCode::from(git_validation::changed_validation(
+                root,
+                &args.collect::<Vec<_>>(),
+            )?)));
+        }
+        _ => (),
+    }
+    Ok(None)
+}
+
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let (Some(policy), Some(root)) = (args.next(), args.next()) else {
         return Err("usage: ci-policy concurrency|sccache ROOT [STRICT_REF]".into());
     };
     let root = Path::new(&root);
-    #[cfg(not(target_os = "wasi"))]
     let canonical_root = root.canonicalize()?;
-    #[cfg(not(target_os = "wasi"))]
     let root = canonical_root.as_path();
-    if policy == "merge-gate" {
-        return match merge_gate::execute() {
-            Ok(()) => Ok(ExitCode::SUCCESS),
-            Err(problem) => {
-                eprintln!("Merge gate: {problem}");
-                Ok(ExitCode::from(1))
-            }
-        };
-    }
-    #[cfg(not(target_os = "wasi"))]
-    match policy.as_str() {
-        "provider-scope" => {
-            git_validation::provider_scope(root)?;
-            return Ok(ExitCode::SUCCESS);
-        }
-        "changed-validation" => {
-            return Ok(ExitCode::from(git_validation::changed_validation(
-                root,
-                &args.collect::<Vec<_>>(),
-            )?));
-        }
-        _ => (),
+    if let Some(code) = native_command(&policy, root, &mut args)? {
+        return Ok(code);
     }
     if dispatch_stdin_policy(&policy)? {
         return Ok(ExitCode::SUCCESS);
@@ -163,7 +205,6 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         String::new()
     };
     let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
-    #[cfg(not(target_os = "wasi"))]
     let paths = if paths.is_empty() {
         workspace::workflow_paths(root)?
     } else {

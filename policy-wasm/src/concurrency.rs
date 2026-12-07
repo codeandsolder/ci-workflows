@@ -401,6 +401,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, not(target_os = "wasi")))]
+#[cfg(test)]
 #[path = "../tests/native/concurrency.rs"]
 mod acceptance;

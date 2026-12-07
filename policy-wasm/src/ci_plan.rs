@@ -495,3 +495,214 @@ pub fn execute(policy: &str) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 #[path = "../tests/native/ci_plan.rs"]
 mod tests;
+
+mod native {
+    use super::{BTreeMap, Deserialize, Evidence, Plan, Request, full_sha, io, plan, verify};
+    use crate::process::git;
+    use std::{error::Error, fs, path::Path};
+
+    struct TreeEntry {
+        mode: String,
+        kind: String,
+        object: String,
+        name: String,
+    }
+
+    fn entries(root: &Path, head: &str, directory: &str) -> Result<Vec<TreeEntry>, Box<dyn Error>> {
+        git(root, ["ls-tree", "-r", "-z", head, "--", directory])?
+            .split('\0')
+            .filter(|entry| !entry.is_empty())
+            .map(|entry| {
+                let (meta, name) = entry.split_once('\t').ok_or("Invalid Git tree entry")?;
+                let mut fields = meta.split(' ');
+                let (Some(mode), Some(kind), Some(object), None) =
+                    (fields.next(), fields.next(), fields.next(), fields.next())
+                else {
+                    return Err("Invalid Git tree entry metadata".into());
+                };
+                Ok(TreeEntry {
+                    mode: mode.into(),
+                    kind: kind.into(),
+                    object: object.into(),
+                    name: name.into(),
+                })
+            })
+            .collect()
+    }
+
+    fn blob(root: &Path, entry: &TreeEntry) -> Result<String, Box<dyn Error>> {
+        if !matches!(entry.mode.as_str(), "100644" | "100755")
+            || entry.kind != "blob"
+            || !full_sha(&entry.object)
+        {
+            return Err(format!("CI input must be a tracked regular file: {}", entry.name).into());
+        }
+        git(root, ["cat-file", "blob", &entry.object])
+    }
+
+    fn request(
+        root: &Path,
+        base: &str,
+        head: &str,
+        branch: &str,
+    ) -> Result<Request, Box<dyn Error>> {
+        for sha in [base, head] {
+            if !full_sha(sha)
+                || git(
+                    root,
+                    ["rev-parse", "--verify", &format!("{sha}^{{commit}}")],
+                )?
+                .trim()
+                    != sha
+            {
+                return Err("CI planning requires immutable base and head commit SHAs".into());
+            }
+        }
+        git(root, ["check-ref-format", &format!("refs/heads/{branch}")])?;
+        git(root, ["merge-base", "--is-ancestor", base, head])?;
+        let mut workflows = BTreeMap::new();
+        for entry in entries(root, head, ".github/workflows")? {
+            if let Some(name) = entry.name.strip_prefix(".github/workflows/")
+                && !name.contains('/')
+                && matches!(
+                    Path::new(name).extension().and_then(|ext| ext.to_str()),
+                    Some("yml" | "yaml")
+                )
+            {
+                let body = blob(root, &entry)?;
+                workflows.insert(entry.name, body);
+            }
+        }
+        if !entries(root, head, "rust-toolchain")?.is_empty() {
+            return Err("use a native rust-toolchain.toml rather than rust-toolchain".into());
+        }
+        let toolchain = entries(root, head, "rust-toolchain.toml")?;
+        let toolchain_manifest = match toolchain.as_slice() {
+            [] => None,
+            [entry] if entry.name == "rust-toolchain.toml" => Some(blob(root, entry)?),
+            _ => return Err("rust-toolchain.toml must be a tracked regular file".into()),
+        };
+        Ok(Request {
+            base: base.into(),
+            head: head.into(),
+            branch: branch.into(),
+            workflows,
+            toolchain_manifest,
+        })
+    }
+
+    #[derive(Deserialize)]
+    struct Report {
+        plan: Plan,
+        base: String,
+        head: String,
+        results: BTreeMap<String, bool>,
+        compiler: Option<String>,
+    }
+
+    fn verify_report(root: &Path, report: Report) -> Result<(), Box<dyn Error>> {
+        if git(root, ["rev-parse", "HEAD"])?.trim() != report.head {
+            return Err("validation evidence is for a different HEAD".into());
+        }
+        let request = request(root, &report.base, &report.head, &report.plan.branch)?;
+        verify(Evidence {
+            request,
+            plan: report.plan,
+            base: report.base,
+            head: report.head,
+            results: report.results,
+            compiler: report.compiler,
+        })?;
+        Ok(())
+    }
+
+    pub(super) fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
+        match args {
+            [mode, base, head, branch] if mode == "plan" => {
+                serde_json::to_writer(
+                    io::stdout().lock(),
+                    &plan(request(root, base, head, branch)?)?,
+                )?;
+                println!();
+            }
+            [mode, report] if mode == "verify" => {
+                verify_report(root, serde_json::from_slice(&fs::read(report)?)?)?;
+                println!("{}", serde_json::json!({"verified":true}));
+            }
+            _ => return Err("Expected plan BASE HEAD BRANCH or verify REPORT".into()),
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::test_fixture::Fixture;
+
+        fn commit(root: &Path, message: &str) -> Result<String, Box<dyn Error>> {
+            git(root, ["add", "-A"])?;
+            git(root, ["commit", "-qm", message])?;
+            Ok(git(root, ["rev-parse", "HEAD"])?.trim().to_owned())
+        }
+
+        #[test]
+        fn committed_git_inputs_and_evidence_cannot_be_substituted_by_dirty_text()
+        -> Result<(), Box<dyn Error>> {
+            let fixture = Fixture::create()?;
+            let root = fixture.root();
+            git(root, ["init", "-qb", "main"])?;
+            git(root, ["config", "user.name", "CI fixture"])?;
+            git(root, ["config", "user.email", "fixture@example.invalid"])?;
+            git(root, ["config", "commit.gpgsign", "false"])?;
+            fixture.write("README.md", "test")?;
+            fixture.write(
+                "rust-toolchain.toml",
+                "[toolchain]\nchannel='nightly-2026-11-26'",
+            )?;
+            let base = commit(root, "base")?;
+            let pin = "a".repeat(40);
+            fixture.write(".github/workflows/unconventional.yaml",&format!("name: CI\non: push\njobs:\n  policy:\n    uses: codeandsolder/ci-workflows/.github/workflows/workflow-concurrency.yml@{pin}\n"))?;
+            let head = commit(root, "workflow")?;
+            fixture.write(
+                ".github/workflows/unconventional.yaml",
+                "invalid dirty workflow",
+            )?;
+            let expected = plan(request(root, &base, &head, "main")?)?;
+            let report = Report {
+                base: base.clone(),
+                head: head.clone(),
+                compiler: expected.toolchain.clone(),
+                results: expected
+                    .jobs
+                    .iter()
+                    .map(|job| (job.id.clone(), true))
+                    .collect(),
+                plan: expected,
+            };
+            verify_report(root, report)?;
+            assert!(request(root, &"1".repeat(40), &head, "main").is_err());
+            git(root, ["tag", "-am", "annotation", "baseline", &base])?;
+            let tag = git(root, ["rev-parse", "baseline"])?;
+            assert!(request(root, tag.trim(), &head, "main").is_err());
+            fs::write(
+                root.join(".github/workflows/unconventional.yaml"),
+                [0xff, 0xfe],
+            )?;
+            let invalid = commit(root, "non UTF-8")?;
+            assert!(request(root, &base, &invalid, "main").is_err());
+            fs::remove_file(root.join("rust-toolchain.toml"))?;
+            std::os::unix::fs::symlink("README.md", root.join("rust-toolchain.toml"))?;
+            fixture.write(".github/workflows/unconventional.yaml",&format!("name: CI\non: push\njobs:\n  policy:\n    uses: codeandsolder/ci-workflows/.github/workflows/workflow-concurrency.yml@{pin}\n"))?;
+            let symlink = commit(root, "symlink")?;
+            assert!(request(root, &base, &symlink, "main").is_err());
+            Ok(())
+        }
+    }
+}
+
+pub fn native_cli(
+    root: &std::path::Path,
+    args: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
+    native::run(root, args)
+}

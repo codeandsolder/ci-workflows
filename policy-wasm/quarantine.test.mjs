@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gather, guest, quarantine, lookupPublications } from './quarantine.mjs';
 
-const module = path.resolve(process.argv[2] ?? fileURLToPath(new URL('./module.json', import.meta.url)));
+const module = path.resolve(process.argv[2] ?? fileURLToPath(new URL('./run.sh', import.meta.url)));
 const source = 'registry+https://github.com/rust-lang/crates.io-index';
 const lock = (...packages) => 'version = 4\n' + packages.map(([name, version, registry = source]) =>
   '\n[[package]]\nname = ' + JSON.stringify(name) + '\nversion = ' + JSON.stringify(version) +

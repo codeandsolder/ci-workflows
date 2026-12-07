@@ -1,6 +1,6 @@
 # Shared local CI planning and evidence
 
-The digest-verified Rust/WASI module now owns the routine branch-push job
+The digest-verified native Rust executable now owns the routine branch-push job
 inventory, immutable provider references, reusable workflow input contracts,
 dependency ordering and evidence verification. It shares Saphyr parsing,
 event declarations and SHA validation with the existing concurrency and
@@ -15,14 +15,14 @@ conditions are recorded as skipped, not silently discarded.
 From a checkout of the provider, inspect a caller's plan:
 
 ~~~sh
-node policy-wasm/ci-plan.mjs plan policy-wasm/module.json /caller BASE_SHA HEAD_SHA main
+bash policy-wasm/run.sh plan-ci /caller plan BASE_SHA HEAD_SHA main
 ~~~
 
 Resolve a pinned reusable workflow's typed string/boolean/number inputs,
 defaults and nested immutable shared workflow/action references:
 
 ~~~sh
-node policy-wasm/ci-plan.mjs contract policy-wasm/module.json /caller /provider/workflow.yml '{"allow-test-panics":"true"}'
+bash policy-wasm/run.sh workflow-contract /caller /provider/workflow.yml '{"allow-test-panics":"true"}'
 ~~~
 
 The local Linux host adapter consumes the plan and the same pinned scripts
@@ -46,7 +46,7 @@ logs the compiler version and the verified report. Independently validate
 a saved report against the same immutable Git candidate:
 
 ~~~sh
-node /provider/policy-wasm/ci-plan.mjs verify /provider/policy-wasm/module.json /caller report.json
+bash /provider/policy-wasm/run.sh plan-ci /caller verify report.json
 ~~~
 
 This is execution completeness verification for a trusted runner, not a
@@ -67,7 +67,7 @@ take precedence. This does not skip any required or focused tests.
 
 The opt-in `changed-commands` operations use the
 immutable base and head of this same plan, via the pinned provider
-`.github/scripts/changed-validation.mjs`. Its literal-path tree comparison
+`ci-policy changed-validation`. Its literal-path tree comparison
 and failure behavior are shared with hosted CI. Unconditional commands and
 all mandatory test scopes still run; only the declared additional check may
 be skipped when its complete input/output contract is unchanged.
@@ -95,10 +95,10 @@ implementation scripts rather than claiming complete hosted parity.
 
 ## Shared compiler policy
 
-`toolchain` is a JSON-input WASI operation used by the native planner and
-`resolve-rust-toolchain/select.mjs`. It owns native TOML pin parsing, routine
+`toolchain` is a JSON-input Rust operation used by the native planner and
+`ci-policy resolve-toolchain`. It owns native TOML pin parsing, routine
 versus release compiler selection, strict Gregorian dates, HTTP publication
-headers, and the 72-hour minimum age. The Node host supplies only immutable
+headers, and the 72-hour minimum age. The native resolver supplies immutable
 manifest text, the authoritative Last-Modified header, and the current UTC
 clock. The same calendar conversion validates stable release manifests and
 Renovate quarantine timestamps, with upward rounding of submillisecond

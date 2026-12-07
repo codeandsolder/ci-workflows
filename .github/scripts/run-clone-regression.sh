@@ -85,7 +85,7 @@ trap - EXIT
 if [[ "$rust_only" == true ]]; then
   if annotation_proof="$(
     git -C "$root" diff --no-ext-diff --no-textconv --no-renames --no-color --unified=0 "$base" HEAD |
-      node "$script_dir/../../policy-wasm/run.mjs" "$script_dir/../../policy-wasm/module.json" clones-annotation-diff "$root"
+      bash "$script_dir/../../policy-wasm/run.sh" clones-annotation-diff "$root"
   )"; then
     annotation_only="$(jq -r '.annotation_only | if type == "boolean" then tostring else error("invalid annotation proof") end' <<< "$annotation_proof")" ||
       fail "invalid annotation-only proof response"
@@ -149,7 +149,7 @@ fi
 # centrally controlled settings, while reviewed, documented fingerprints
 # from .doppelscan.toml can be accepted by the post-scan policy.
 jq --argjson annotation_only "$annotation_only" '. + {annotation_only_diff: $annotation_only}' "$raw_report" |
-  node "$script_dir/../../policy-wasm/run.mjs" "$script_dir/../../policy-wasm/module.json" \
+  bash "$script_dir/../../policy-wasm/run.sh" \
     clones "$root" "$scan_dir" "$blocking" "$test_blocking" > "$report" ||
   fail "clone policy classification failed"
 

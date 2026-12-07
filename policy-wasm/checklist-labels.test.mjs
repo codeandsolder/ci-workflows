@@ -7,8 +7,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 
 const modulePath = path.resolve(process.argv[2] ??
-  fileURLToPath(new URL('./module.json', import.meta.url)));
-const runner = fileURLToPath(new URL('./run.mjs', import.meta.url));
+  fileURLToPath(new URL('./run.sh', import.meta.url)));
 
 test('checklist/labeler agreement via the portable WASM action boundary', (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'ci-checklist-'));
@@ -20,8 +19,8 @@ test('checklist/labeler agreement via the portable WASM action boundary', (t) =>
     mkdirSync(path.dirname(target), {recursive:true});
     writeFileSync(target, body);
   };
-  const run = (...more) => spawnSync(process.execPath, [
-    runner, modulePath, 'checklist-labels', root,
+  const run = (...more) => spawnSync(modulePath, [
+    'checklist-labels', root,
     template, workflow, 'Type of change', 'TYPE_LABELS', ...more,
   ], {encoding:'utf8', maxBuffer:16*1024*1024});
 

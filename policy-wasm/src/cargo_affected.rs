@@ -521,3 +521,188 @@ mod tests {
         Ok(())
     }
 }
+
+mod native {
+    use super::{CommandInput, Error, Plan, PlanInput, command, plan};
+    use crate::{
+        process,
+        workflow::full_sha,
+        workspace::{self, Kind},
+    };
+    use std::{
+        fs::{self, OpenOptions},
+        io::Write,
+        path::Path,
+        process::Command,
+    };
+
+    pub(super) fn plan_checkout(
+        root: &Path,
+        config: &str,
+        event: &str,
+        base: &str,
+        head: &str,
+    ) -> Result<Plan, Box<dyn Error>> {
+        if config.is_empty() || Path::new(config).is_absolute() || config.contains('\0') {
+            return Err("policy config must be a checkout-relative file".into());
+        }
+        let entry =
+            workspace::resolve(root, Some(root), config).ok_or("policy config escapes checkout")?;
+        if entry.kind != Kind::File || entry.path != root.join(config) {
+            return Err("policy config must be an ordinary file in the checkout".into());
+        }
+        let policy = serde_json::from_slice(&fs::read(entry.path)?)?;
+        let metadata = serde_json::from_str(&process::output(
+            root,
+            "cargo",
+            ["metadata", "--format-version", "1", "--no-deps"],
+        )?)?;
+        let changed = if event == "pull_request" {
+            if !full_sha(base) || !full_sha(head) {
+                return Err("PR requires exact base and head commit hashes".into());
+            }
+            process::git(
+                root,
+                [
+                    "diff",
+                    "--no-renames",
+                    "--name-only",
+                    "-z",
+                    "--diff-filter=ACMRTD",
+                    &format!("{base}...{head}"),
+                    "--",
+                ],
+            )?
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .map(str::to_owned)
+            .collect()
+        } else {
+            Vec::new()
+        };
+        plan(PlanInput {
+            event: event.into(),
+            changed,
+            metadata,
+            policy,
+        })
+    }
+
+    fn write_outputs(file: &str, result: &Plan) -> Result<(), Box<dyn Error>> {
+        let json = serde_json::to_value(result)?;
+        let mut output = OpenOptions::new().create(true).append(true).open(file)?;
+        for name in [
+            "affected_packages",
+            "has_code",
+            "run_full",
+            "extra_flags",
+            "test_matrix",
+        ] {
+            writeln!(output, "{name}={}", json[name])?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn run(root: &Path, args: &[String]) -> Result<u8, Box<dyn Error>> {
+        match args {
+            [mode, config, event, base, head, output] if mode == "plan" => {
+                let result = plan_checkout(root, config, event, base, head)?;
+                write_outputs(output, &result)?;
+                let scope = if result.run_full { "full" } else { "affected" };
+                println!("Cargo CI scope: {scope}; {}", result.reason);
+                println!(
+                    "Packages ({}): {}",
+                    result.affected_packages.len(),
+                    result.affected_packages.join(", ")
+                );
+                Ok(0)
+            }
+            [mode, packages, raw_command] if mode == "run" => {
+                let invocation = command(CommandInput {
+                    packages: serde_json::from_str(packages)?,
+                    command: serde_json::from_str(raw_command)?,
+                })?;
+                let (bin, args) = invocation.split_first().ok_or("Missing Cargo command")?;
+                println!("Running: {}", invocation.join(" "));
+                Ok(u8::try_from(
+                    Command::new(bin)
+                        .args(args)
+                        .current_dir(root)
+                        .status()?
+                        .code()
+                        .unwrap_or(1),
+                )?)
+            }
+            _ => Err(
+                "Expected plan CONFIG EVENT BASE HEAD OUTPUT or run PACKAGES_JSON COMMAND_JSON"
+                    .into(),
+            ),
+        }
+    }
+}
+pub fn native_cli(root: &std::path::Path, args: &[String]) -> Result<u8, Box<dyn Error>> {
+    native::run(root, args)
+}
+
+#[cfg(test)]
+mod native_checkout_tests {
+    use super::*;
+    use crate::{process::git, test_fixture::Fixture};
+    use std::path::Path;
+
+    fn commit(root: &Path) -> Result<String, Box<dyn Error>> {
+        git(root, ["add", "-A"])?;
+        git(
+            root,
+            [
+                "-c",
+                "user.name=CI",
+                "-c",
+                "user.email=ci@example.invalid",
+                "commit",
+                "-qm",
+                "fixture",
+            ],
+        )?;
+        Ok(git(root, ["rev-parse", "HEAD"])?.trim().to_owned())
+    }
+
+    #[test]
+    fn actual_workspace_changes_select_dependants_and_docs_skip() -> Result<(), Box<dyn Error>> {
+        let fixture = Fixture::create()?;
+        let root = fixture.root();
+        git(root, ["init", "-q"])?;
+        fixture.write(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
+        )?;
+        fixture.write(
+            "a/Cargo.toml",
+            "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        fixture.write("b/Cargo.toml", "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nalpha = { path = \"../a\" }\n")?;
+        fixture.write("a/src/lib.rs", "pub fn a() -> u8 { 1 }\n")?;
+        fixture.write("b/src/lib.rs", "pub fn b() -> u8 { alpha::a() }\n")?;
+        fixture.write("policy.json", r#"{"ignored_paths":["README.md"],"full_paths":["Cargo.toml","Cargo.lock"],"triggers":[{"flag":"schema","prefixes":["schema/"],"packages":["beta"]}],"matrices":{"full":{"include":["full"]},"partial":{"include":["partial"]}}}"#)?;
+        let base = commit(root)?;
+        fixture.write("a/src/lib.rs", "pub fn a() -> u8 { 2 }\n")?;
+        let changed = commit(root)?;
+        let plan = native::plan_checkout(root, "policy.json", "pull_request", &base, &changed)?;
+        assert_eq!(plan.affected_packages, ["alpha", "beta"]);
+        assert!(!plan.run_full);
+        fixture.write("README.md", "docs\n")?;
+        let docs = commit(root)?;
+        let plan = native::plan_checkout(root, "policy.json", "pull_request", &changed, &docs)?;
+        assert!(!plan.has_code);
+        fixture.write("schema/api", "change\n")?;
+        let schema = commit(root)?;
+        let plan = native::plan_checkout(root, "policy.json", "pull_request", &docs, &schema)?;
+        assert_eq!(plan.affected_packages, ["beta"]);
+        assert_eq!(plan.extra_flags.get("schema"), Some(&true));
+        fixture.write("unclassified", "change\n")?;
+        let unknown = commit(root)?;
+        let plan = native::plan_checkout(root, "policy.json", "pull_request", &schema, &unknown)?;
+        assert!(plan.run_full);
+        Ok(())
+    }
+}

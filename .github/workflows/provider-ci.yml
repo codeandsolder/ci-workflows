@@ -36,20 +36,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify the quarantined provider revision
-        run: node scripts/verify-provider-ci.mjs
+        run: bash policy-wasm/run.sh verify-provider-pin "$GITHUB_WORKSPACE"
       - name: Determine required suites
         id: classify
-        run: node .github/scripts/provider-scope.mjs
+        run: bash policy-wasm/run.sh provider-scope "$GITHUB_WORKSPACE"
       - run: node scripts/promote-strict-policy.mjs
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - name: Test provider policies and language runners
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         run: >-
           node --test
-          scripts/nightly-toolchain.test.mjs scripts/verify-provider-ci.test.mjs
-          .github/actions/merge-gate/evaluate.test.mjs
-          .github/scripts/provider-scope.test.mjs
-          languages/detect.test.mjs languages/run.test.mjs languages/wgsl/compiler.test.mjs
           .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
@@ -122,7 +118,7 @@ jobs:
         if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true') }}
         with:
           toolchain: ${{ steps.compiler.outputs.channel }}
-          targets: wasm32-wasip1
+          targets: x86_64-unknown-linux-musl
           components: clippy,rustfmt
           select: "true"
       - name: Setup mandatory sccache
@@ -131,37 +127,37 @@ jobs:
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
           rustflags: ""
-      - name: Build portable module
+      - name: Build static native policy
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash
         run: |
-          node policy-wasm/build.mjs "$RUNNER_TEMP/ci-policy"
+          bash policy-wasm/build-native.sh "$RUNNER_TEMP/ci-policy"
       - name: Verify the build against the checked-in policy bundle
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         id: bundle
-        run: node policy-wasm/package.mjs verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
+        run: bash policy-wasm/package-native.sh verify "$RUNNER_TEMP/ci-policy/x86_64-unknown-linux-musl/release/ci-policy" "${{ steps.compiler.outputs.channel }}"
       - name: Exercise the raw compiler output
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
-        run: node policy-wasm/run.mjs "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
+        run: >-
+          "$RUNNER_TEMP/ci-policy/x86_64-unknown-linux-musl/release/ci-policy" sccache . "" codeandsolder/ci-workflows
       - name: Test policy fixtures against a distinct compiler build
         if: ${{ (steps.classify.outputs.portable-policy == 'true') && (steps.bundle.outputs.identical != 'true') }}
-        run: bash scripts/test-policy-wasm.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm"
-      - name: Test host bridge and bundled policy
+        run: bash scripts/test-policy-native.sh "$RUNNER_TEMP/ci-policy/x86_64-unknown-linux-musl/release/ci-policy"
+      - name: Test remaining host adapters and bundled native policy
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash
         run: |
-          node --test policy-wasm/workspace.test.mjs policy-wasm/package.test.mjs
-          bash scripts/test-policy-wasm.sh policy-wasm/module.json
-          node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
-          node policy-wasm/run.mjs policy-wasm/module.json concurrency .
+          bash scripts/test-policy-native.sh policy-wasm/run.sh
+          bash policy-wasm/run.sh sccache . "" codeandsolder/ci-workflows
+          bash policy-wasm/run.sh concurrency .
           node --test scripts/plain-test-suites.test.mjs
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-local-ci.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         with:
-          name: ci-policy-wasm
-          path: ${{ runner.temp }}/ci-policy/wasm32-wasip1/release/ci-policy.wasm
+          name: ci-policy-native
+          path: ${{ runner.temp }}/ci-policy/x86_64-unknown-linux-musl/release/ci-policy
           if-no-files-found: error
       - name: Verify the actual sparse caller checkout
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
@@ -178,7 +174,7 @@ jobs:
           test -f "$gate/languages/actionlint/run.sh"
           test -f "$gate/languages/tools/install.sh"
           test -f "$gate/languages/tools/pins.json"
-          node "$gate/policy-wasm/run.mjs" "$gate/policy-wasm/module.json" concurrency "$GITHUB_WORKSPACE"
+          bash "$gate/policy-wasm/run.sh" concurrency "$GITHUB_WORKSPACE"
       - name: Verify real Renovate recheck CLI orchestration
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         run: node --test scripts/renovate-quarantine-recheck.integration.test.mjs
@@ -208,7 +204,7 @@ jobs:
             git -C "$gate" sparse-checkout set --no-cone --stdin
           git -C "$gate" checkout --detach "$(git rev-parse HEAD)"
           test ! -e "$gate/policy-wasm/src"
-          node "$gate/policy-wasm/quarantine.mjs" "$gate/policy-wasm/module.json" HEAD 72 .quarantine-smoke/not-present.lock
+          node "$gate/policy-wasm/quarantine.mjs" "$gate/policy-wasm/run.sh" HEAD 72 .quarantine-smoke/not-present.lock
       - name: Create synthetic introduced crates.io entry
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash
@@ -365,12 +361,10 @@ jobs:
       uv-version: "0.13.9"
       node-version: "26.13.1"
       rust-components: "clippy rustfmt clippy"
-      rust-targets: wasm32-wasip1
       strict-suites: |
         [
           {"name":"smoke-cache","directory":"smoke-cache"},
-          {"name":"portable-native","directory":"policy-wasm"},
-          {"name":"portable-wasi","directory":"policy-wasm","cargo":["--locked","--workspace","--bins","--target","wasm32-wasip1"]}
+          {"name":"portable-native","directory":"policy-wasm"}
         ]
       command: |
         test -z "$(git ls-files --others --exclude-standard -- .ci-workflows)"

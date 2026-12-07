@@ -1,5 +1,5 @@
 name: Verify PR checklist-to-label mapping
-description: Check exact checklist/label parity using the shared Rust/WASI CI policy
+description: Check exact checklist/label parity using the shared native Rust CI policy
 inputs:
   template:
     description: Checkout-relative Markdown PR template
@@ -26,7 +26,6 @@ runs:
         SECTION: ${{ inputs.section }}
         MAPPING_VARIABLE: ${{ inputs.mapping-variable }}
       run: |
-        node "$GITHUB_ACTION_PATH/../../../policy-wasm/run.mjs" \
-          "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" \
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" \
           checklist-labels "$GITHUB_WORKSPACE" \
           "$TEMPLATE" "$WORKFLOW" "$SECTION" "$MAPPING_VARIABLE"

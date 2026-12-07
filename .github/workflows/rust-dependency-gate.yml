@@ -38,11 +38,10 @@ jobs:
             .github/actions/rust-dependency-quality
             .github/actions/resolve-rust-toolchain
             policy-wasm/bridge.mjs
-            policy-wasm/run.mjs
+            policy-wasm/run.sh
+            policy-wasm/native.sha256
+            policy-wasm/ci-policy-linux-x86_64.gz
             policy-wasm/workspace.mjs
-            policy-wasm/module.mjs
-            policy-wasm/module.json
-            policy-wasm/module.wasm.gz
             rust-toolchain.toml
           sparse-checkout-cone-mode: false
 

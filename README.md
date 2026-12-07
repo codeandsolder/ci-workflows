@@ -3,7 +3,7 @@
 ## Language-specific quality modules
 
 The shared CI keeps language-neutral orchestration separate from language
-quality checks. [Tracked-source detection](languages/detect.mjs) reads the
+quality checks. [Tracked-source detection](policy-wasm/src/language_quality.rs) reads the
 caller's Git index (not the injected CI checkout) and reports which languages
 actually occur. Modules live under `languages/<language>/`; Rust's existing
 `rust-sccache.yml` and strict Rust workflows remain
@@ -239,7 +239,7 @@ non-Rust tasks, and rejects missing/disabled cancellation, PR-key collisions,
 invalid PR-target group identity and unsafe mixed-event groups. Pure
 PR-close cleanup, workflow_call-only, release-only and non-PR workflows
 do not require PR supersession. Test fixtures and the provider's own hosted
-check are the frozen, independently derived 56-case WASI fixtures in
+check are the frozen, independently derived 56-case native Rust acceptance corpus in
 [policy-wasm/concurrency.test.mjs](policy-wasm/concurrency.test.mjs) and
 [policy-wasm/fixtures/concurrency.json](policy-wasm/fixtures/concurrency.json),
 with a standalone gate at .github/workflows/provider-ci.yml.
@@ -274,8 +274,8 @@ for public callers. Static-only private repositories without registered
 to lint workflow YAML. This is enforcement of native GitHub Actions
 cancellation, not a custom polling daemon.
 
-The concurrency checker executes the provider's digest-verified Rust/WASI
-module with a thin Node host adapter, including sparse consumer checkouts.
+The concurrency checker executes the provider's digest-verified native Rust
+executable, including sparse consumer checkouts.
 It requires neither a Python runtime nor a Python package lockfile.
 
 Example validated workflow group (this declaration is necessarily local,
@@ -471,7 +471,7 @@ The provider uses the same shared CI as downstream consumers, pinned to one immu
 
 ## Rust sccache policy
 
-Routine provider validation calls the quarantined shared workflow revision. Candidate-specific integration tests and reusable workflow internals execute cache actions from their own exact checkout. The WASI policy permits those local
+Routine provider validation calls the quarantined shared workflow revision. Candidate-specific integration tests and reusable workflow internals execute cache actions from their own exact checkout. The native policy permits those local
 actions only for the provider repository, after a SHA-pinned checkout of the
 provider itself or the exact reusable workflow repository/revision. Consumer
 repositories still require SHA-pinned external canonical actions or a shared
@@ -689,9 +689,9 @@ distinguishes missing registrations, offline pools, busy pools, available capaci
 non-self-hosted jobs and unresolved selectors. API failures are reported as errors,
 not empty inventories. Explicitly pass repository names to limit the audit.
 
-The generic admission decisions run in the single shared Rust/WASI policy
+The generic admission decisions run in the single shared native Rust policy
 module, using a batched native GitHub transport bridge. Hosted-runner labels
-are recognized by the guest, so the audit only accesses private runner
+are recognized by the policy, so the audit only accesses private runner
 registrations for custom selectors. See
 [portable runner policy](policy-wasm/RUNNER_ADMISSION.md) for the JSON contract,
 semantics and parity tests.

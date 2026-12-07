@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Real Git and packaged WASI through the provider host adapter, including
+# Real Git and packaged native policy through the provider host adapter, including
 # integrated strict scopes and native Rust commands through mandatory sccache.
 set -euo pipefail
 provider=$(git rev-parse --show-toplevel)

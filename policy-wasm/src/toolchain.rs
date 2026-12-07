@@ -186,3 +186,127 @@ mod tests {
         Ok(())
     }
 }
+
+fn load_pin(root: &std::path::Path) -> Result<Option<String>, Box<dyn Error>> {
+    use std::{fs, io::ErrorKind};
+    if root.join("rust-toolchain").try_exists()? {
+        return Err("use a native rust-toolchain.toml rather than rust-toolchain".into());
+    }
+    match fs::read_to_string(root.join("rust-toolchain.toml")) {
+        Ok(source) => Ok(Some(channel(&source)?)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn selected_pin(
+    root: &std::path::Path,
+    fallback: Option<&std::path::Path>,
+) -> Result<Option<String>, Box<dyn Error>> {
+    if let Some(pin) = load_pin(root)? {
+        return Ok(Some(pin));
+    }
+    fallback.map_or(Ok(None), load_pin)
+}
+
+fn now_ms() -> Result<i64, Box<dyn Error>> {
+    Ok(i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis(),
+    )?)
+}
+
+fn lookup_nightly(channel: &str) -> Result<i64, Box<dyn Error>> {
+    nightly_date(channel)?;
+    let date = channel
+        .strip_prefix("nightly-")
+        .ok_or("Expected dated nightly")?;
+    let output = std::process::Command::new("curl")
+        .args([
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--head",
+            "--location",
+            "--max-time",
+            "20",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            &format!("https://static.rust-lang.org/dist/{date}/channel-rust-nightly.toml"),
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!("nightly manifest unavailable: {channel}").into());
+    }
+    let headers = String::from_utf8(output.stdout)?;
+    // curl can emit multiple header blocks when following redirects.
+    let last = headers
+        .trim_end()
+        .rsplit("\r\n\r\n")
+        .next()
+        .unwrap_or_default();
+    let modified = last
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find_map(|(name, value)| {
+            name.eq_ignore_ascii_case("last-modified")
+                .then_some(value.trim())
+        });
+    let now = now_ms()?;
+    let published = publication_time(channel, modified, now)?;
+    require_age(channel, Some(published), now)
+}
+
+pub fn resolve_cli(root: &std::path::Path, args: &[String]) -> Result<(), Box<dyn Error>> {
+    let (tier, requested, fallback) = match args {
+        [tier, requested] => (tier, requested, None),
+        [tier, requested, fallback] => (
+            tier,
+            requested,
+            (!fallback.is_empty()).then(|| std::path::Path::new(fallback)),
+        ),
+        _ => return Err("Expected TIER REQUESTED [FALLBACK_DIR]".into()),
+    };
+    let caller = selected_pin(root, fallback)?;
+    let selected = choose(tier, requested, caller.as_deref())?;
+    if selected.starts_with("nightly") {
+        lookup_nightly(selected)?;
+    }
+    println!("{selected}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod native_host_tests {
+    use super::*;
+    use crate::test_fixture::Fixture;
+
+    #[test]
+    fn missing_caller_pin_uses_provider_but_invalid_caller_never_falls_back()
+    -> Result<(), Box<dyn Error>> {
+        let caller = Fixture::create()?;
+        let provider = Fixture::create()?;
+        provider.write(
+            "rust-toolchain.toml",
+            "[toolchain]\nchannel='nightly-2026-11-26'",
+        )?;
+        assert_eq!(
+            selected_pin(caller.root(), Some(provider.root()))?.as_deref(),
+            Some("nightly-2026-11-26")
+        );
+        caller.write(
+            "rust-toolchain.toml",
+            "[toolchain]\nchannel='nightly-2026-11-19'",
+        )?;
+        assert_eq!(
+            selected_pin(caller.root(), Some(provider.root()))?.as_deref(),
+            Some("nightly-2026-11-19")
+        );
+        caller.write("rust-toolchain.toml", "[toolchain]\nprofile='minimal'")?;
+        assert!(selected_pin(caller.root(), Some(provider.root())).is_err());
+        Ok(())
+    }
+}

@@ -6,6 +6,5 @@ runs:
     - name: Validate every PR workflow
       shell: bash
       run: >-
-        node "$GITHUB_ACTION_PATH/../../../policy-wasm/run.mjs"
-        "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json"
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh"
         concurrency "$GITHUB_WORKSPACE"

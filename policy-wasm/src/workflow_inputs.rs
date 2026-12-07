@@ -170,6 +170,19 @@ pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+pub fn native_cli(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let [workflow, inputs] = args else {
+        return Err("Expected WORKFLOW INPUTS_JSON".into());
+    };
+    let request = Request {
+        workflow: std::fs::read_to_string(workflow)?,
+        inputs: serde_json::from_str(inputs)?,
+    };
+    serde_json::to_writer(io::stdout().lock(), &resolve(request)?)?;
+    println!();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

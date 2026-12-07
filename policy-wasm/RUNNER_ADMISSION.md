@@ -2,7 +2,7 @@
 
 Runner registration, availability and hosted-runner recognition are generic
 GitHub Actions policy decisions. They live in runner_admission.rs in the
-existing shared, digest-verified Rust/WASI CI policy module, not in a separate
+existing shared, digest-verified native Rust CI policy module, not in a separate
 runtime or per-repository workflow.
 
 ## Policy boundary
@@ -25,10 +25,10 @@ of matching, online and idle runner registrations. All matching is
 case-insensitive; a runner must contain **every** requested label. Unknown
 custom labels fail admission; busy but online eligible capacity is accepted.
 
-The native audit batches jobs into one WASM invocation. It first classifies
+The native audit batches jobs into one native invocation. It first classifies
 against an empty runner inventory and only calls the private runners API if
 some job needs a custom registration. It reruns the same entire batch with
-the actual registrations, at most once. That avoids both per-job WASM startup
+the actual registrations, at most once. That avoids both per-job native startup
 costs and unnecessary API permission/rate-limit requirements for ordinary
 GitHub-hosted jobs. No external side effects are performed by the guest.
 
@@ -41,13 +41,13 @@ independent policy implementation.
 The Rust unit tests cover exact hosted-selector families, offline/busy/idle
 selection, case-insensitive matching, missing busy state, malformed input,
 and stable output order. The independent JavaScript test oracle checks the
-complete WASM decision against 300 mixed-label selections in one batch; the
+complete native decision against 300 mixed-label selections in one batch; the
 host tests verify pagination and that hosted-only jobs never require a
 private runner API call.
 
-The portable CI matrix runs Node tests against both the compiled WASM and
-the packaged release module, on Linux, macOS and Windows, while the normal
-shared policy gates retain strict Clippy, reproducible WASM verification and
+The portable CI matrix runs Node tests against both the compiled native executable and
+the packaged release module, on Linux x86-64, while the normal
+shared policy gates retain strict Clippy, reproducible native verification and
 the mandatory managed sccache configuration.
 
 The fleet-wide allowlist of first-party/contribution-only repositories remains

@@ -1,5 +1,5 @@
 name: Cargo affected workspace packages
-description: Plan affected Rust workspace packages or execute an affected-package Cargo command via shared WASI
+description: Plan affected Rust workspace packages or execute an affected-package Cargo command via the native CI policy
 inputs:
   mode:
     description: plan or run
@@ -63,9 +63,7 @@ runs:
         BASE: ${{ inputs.base }}
         HEAD: ${{ inputs.head }}
       run: |
-        node "$GITHUB_ACTION_PATH/../../../policy-wasm/cargo-affected.mjs" plan \
-          "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" \
-          "$GITHUB_WORKSPACE" "$POLICY" "$EVENT" "$BASE" "$HEAD" "$GITHUB_OUTPUT"
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" cargo-affected "$GITHUB_WORKSPACE" plan "$POLICY" "$EVENT" "$BASE" "$HEAD" "$GITHUB_OUTPUT"
     - name: Run Cargo for affected packages
       if: inputs.mode == 'run'
       shell: bash
@@ -73,6 +71,4 @@ runs:
         PACKAGES: ${{ inputs.packages }}
         COMMAND: ${{ inputs.command }}
       run: |
-        node "$GITHUB_ACTION_PATH/../../../policy-wasm/cargo-affected.mjs" run \
-          "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" \
-          "$GITHUB_WORKSPACE" "$PACKAGES" "$COMMAND"
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" cargo-affected "$GITHUB_WORKSPACE" run "$PACKAGES" "$COMMAND"
