@@ -564,15 +564,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          identity=$(languages/tools/build.sh --identity)
+          identity=$(languages/tools/identity.sh)
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
           if gh release view "ci-tools-$identity" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo needed=false >> "$GITHUB_OUTPUT"
-            languages/tools/install.sh actionlint "$RUNNER_TEMP/verified-tools" --published
           else
             echo needed=true >> "$GITHUB_OUTPUT"
           fi
-      - run: bash languages/tools/test.sh
       - uses: ./.github/actions/resolve-rust-toolchain
         if: steps.recipe.outputs.needed == 'true'
         id: compiler
@@ -587,6 +585,10 @@ jobs:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
           rustflags: ""
           cache-scope: provider-tool-bundle
+      - run: bash languages/tools/test.sh
+      - name: Verify the existing immutable release
+        if: steps.recipe.outputs.needed == 'false'
+        run: languages/tools/install.sh actionlint "$RUNNER_TEMP/verified-tools" --published
       - name: Assemble and verify release payload
         if: steps.recipe.outputs.needed == 'true'
         env:
@@ -600,7 +602,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - uses: ./.github/actions/finalize-sccache
-        if: always() && steps.recipe.outputs.needed == 'true'
+        if: always()
 
   terminal:
     name: Provider CI

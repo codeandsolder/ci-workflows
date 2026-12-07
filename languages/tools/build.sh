@@ -8,7 +8,7 @@ root=$(cd "$here/../.." && pwd -P)
 mode=${1:?usage: build.sh --identity|--list|--info TOOL|--one TOOL DIRECTORY|--all DIRECTORY}
 shift
 if [[ $mode == --identity ]]; then
-    (cd "$root"; sha256sum languages/tools/{build,package,extract}.sh rust-toolchain.toml) | sha256sum | cut -d' ' -f1
+    exec "$here/identity.sh"
     exit
 fi
 selection=''
@@ -34,7 +34,7 @@ release() {
     if ! matches "$tool"; then return; fi
     found=true
     if [[ $mode == --info ]]; then printf '%s\t%s\t%s\n' "$repository" "$tag" "$checksum"; return; fi
-    local version=${tag#v} member archive tmp executable
+    local version=${tag#v} member archive tmp executable entry basename
     version=${version#oxlint_v}
     version=${version#cargo-nextest-}
     asset=${asset//\{tag\}/$tag}
@@ -48,13 +48,15 @@ release() {
             --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' \
             --output "$archive" "https://github.com/$repository/releases/download/$tag/$asset"
         printf '%s  %s\n' "$checksum" "$archive" | sha256sum --strict --check --status
-        for executable in "$@"; do
+        for entry in "$@"; do
+            executable=${entry%%:*}
+            basename=${entry##*:}
             case "$asset" in
                 *.tar.gz|*.tar.xz)
                     # Extract exactly one regular executable by basename, never
                     # unpack arbitrary paths or links into the destination.
-                    mapfile -t members < <(tar -tf "$archive" | awk -F/ -v name="$executable" '$NF == name')
-                    [[ ${#members[@]} == 1 ]]
+                    mapfile -t members < <(tar -tf "$archive" | awk -F/ -v name="$basename" '$NF == name')
+                    [[ ${#members[@]} == 1 ]] || { echo "Expected exactly one $basename in $asset" >&2; exit 1; }
                     member=${members[0]}
                     tar -xOf "$archive" -- "$member" > "$tmp/$executable"
                     [[ -s "$tmp/$executable" ]]
@@ -86,7 +88,7 @@ git_tool() {
 }
 release shellcheck koalaman/shellcheck v0.11.0 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 'shellcheck-{tag}.linux.x86_64.tar.xz' shellcheck
 release shfmt mvdan/sh v3.14.1 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf 'shfmt_{tag}_linux_amd64' shfmt
-release oxlint oxc-project/oxc oxlint_v1.95.0 180d51ffd469995f394ba379a4b6f73c55ddb98443df442e3e456951d874a5f1 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint
+release oxlint oxc-project/oxc oxlint_v1.95.0 180d51ffd469995f394ba379a4b6f73c55ddb98443df442e3e456951d874a5f1 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint:oxlint-x86_64-unknown-linux-gnu
 release actionlint rhysd/actionlint v1.7.12 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 'actionlint_{version}_linux_amd64.tar.gz' actionlint
 release cross cross-rs/cross v0.2.5 a486cefa6cb486971b97be321ea9dfc2e90c1979550295314a368f53fab6d588 'cross-x86_64-unknown-linux-musl.tar.gz' cross cross-util
 release cargo-nextest nextest-rs/nextest cargo-nextest-0.9.152 d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a '{tag}-x86_64-unknown-linux-gnu.tar.gz' cargo-nextest
