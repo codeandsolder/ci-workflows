@@ -866,26 +866,28 @@ Repository administrators perform one-time enrollment from an authenticated
 local `gh` session, not from a candidate workflow. The `upstream-publication`
 environment must use custom branch policies allowing only the repository's
 current default branch; it must not allow all protected branches or tags.
-Provision one write deploy key named `Upstream publication`, storing its
-matching private key only as the environment secret `UPSTREAM_PUBLISH_KEY`.
-Do not reuse this identity for other automation. Existing read-only deploy
-keys are fine, but GitHub ruleset deploy-key exceptions apply to **all** write
-deploy keys on that repository, so other write keys must be reconciled first.
+The enrollment command creates one write deploy key named `Upstream publication`
+when no publisher identity exists, storing the matching private key only as
+the environment secret `UPSTREAM_PUBLISH_KEY`. Do not reuse this identity for
+other automation. Existing read-only deploy keys are fine, but GitHub ruleset
+deploy-key exceptions apply to **all** write deploy keys on that repository,
+so other write keys must be reconciled first. A partial identity is rejected.
 
-After provisioning the environment and identity, run from a reviewed provider
-checkout using the repository administrator's GitHub CLI authentication:
+After configuring the environment, run from a reviewed provider checkout
+using the repository administrator's GitHub CLI authentication (with `ssh-keygen` installed):
 
 ```bash
 node .github/actions/upstream-tracking/provision.mjs plan codeandsolder/btls-fast
 node .github/actions/upstream-tracking/provision.mjs apply codeandsolder/btls-fast
 ```
 
-The controller refuses missing administrator access, ambiguous credentials,
+The plan is read-only and reports whether an identity must be created. The
+controller refuses missing administrator access, ambiguous credentials,
 changed protection or an incorrectly restricted environment. It preserves
 all existing branch rules, creates separate non-bypassable branch deletion
 protection and immutable archive tag update/deletion protection, verifies
-both rulesets, then grants the repository's sole write deploy key the
-publication exception. It is idempotent and accepts multiple enrolled
+both rulesets, provisions the identity if needed, then grants the repository's sole write deploy key the publication exception. Temporary key files are
+removed even on failure. It is idempotent and accepts multiple enrolled
 repository names. The controller checks metadata, not private secret
 contents; the administrator must ensure the key and secret are a pair.
 See GitHub's [ruleset API](https://docs.github.com/en/rest/repos/rules) and

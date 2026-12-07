@@ -16,14 +16,15 @@ const original = {
 function fixture(options = {}) {
   const rulesets = [clone(original)];
   const calls = [];
+  let identity = !options.noIdentity;
   const request = (endpoint, method = 'GET', body) => {
     calls.push({endpoint, method, body:clone(body)});
     if (endpoint === root) return {permissions:{admin: !options.noAdmin}, default_branch:'main'};
     if (endpoint === `${root}/environments/upstream-publication`) return {deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}};
     if (endpoint.endsWith('/deployment-branch-policies')) return {total_count:1,branch_policies:[{name:options.wrongBranch?'other':'main',type:'branch'}]};
-    if (endpoint.startsWith(`${root}/keys?`)) return [{id:12,title:'Upstream publication',read_only:false},
+    if (endpoint.startsWith(`${root}/keys?`)) return [...(identity?[{id:12,title:'Upstream publication',read_only:false}]:[]),
       {id:13,title:'Read only',read_only:true}, ...(options.otherWriter?[{id:14,title:'Other',read_only:false}]:[])];
-    if (endpoint.includes('/environments/upstream-publication/secrets?')) return options.missingSecret?{total_count:0,secrets:[]}:{total_count:1,secrets:[{name:'UPSTREAM_PUBLISH_KEY'}]};
+    if (endpoint.includes('/environments/upstream-publication/secrets?')) return options.missingSecret||!identity?{total_count:0,secrets:[]}:{total_count:1,secrets:[{name:'UPSTREAM_PUBLISH_KEY'}]};
     if (endpoint.startsWith(`${root}/rulesets?`)) return rulesets.map(({id,name,source_type})=>({id,name,source_type}));
     if (endpoint === `${root}/rulesets` && method === 'POST') {
       const created = {...body,id:rulesets.length+1,source_type:'Repository'};
@@ -40,7 +41,8 @@ function fixture(options = {}) {
     if (endpoint === `${root}/rules/branches/main`) return rulesets.filter(rule=>rule.target==='branch' && (!options.guardInactive||rule.id===1)).flatMap(rule=>rule.rules.map(item=>({...item,ruleset_id:rule.id})));
     throw new Error(`Unexpected request: ${endpoint}`);
   };
-  return {request,calls,rulesets};
+  const createIdentity = name => {assert.equal(name,repo); calls.push({method:'CREATE_IDENTITY'}); identity=true; return 12;};
+  return {request,calls,rulesets,createIdentity};
 }
 const mutations = fixture => fixture.calls.filter(call=>call.method!=='GET');
 
@@ -83,4 +85,18 @@ test('unrelated repositories cannot be modified',()=>{
   const f=fixture();
   assert.throws(()=>provision('codeandsolder/ci-workflows',true,f.request));
   assert.deepEqual(f.calls,[]);
+});
+
+
+test('new identity is created only after both guards and before the publisher exception',()=>{
+  const f=fixture({noIdentity:true});
+  assert.equal(provision(repo,false,f.request).needsIdentity,true);
+  assert.deepEqual(mutations(f),[]);
+  provision(repo,true,f.request,f.createIdentity);
+  assert.deepEqual(mutations(f).map(call=>call.method),['POST','POST','CREATE_IDENTITY','PUT']);
+});
+test('failed identity creation never applies publisher exception',()=>{
+  const f=fixture({noIdentity:true});
+  assert.throws(()=>provision(repo,true,f.request,()=>{throw new Error('upload failed');}),/upload failed/);
+  assert.deepEqual(f.rulesets[0],original);
 });
