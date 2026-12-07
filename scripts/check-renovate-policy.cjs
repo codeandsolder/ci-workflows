@@ -18,11 +18,14 @@ assert.deepEqual(self.packageRules,[{
  matchUpdateTypes:['digest','pinDigest'],
  enabled:false
 },{
- description:'Promote provider self-pins together using the seven-day first-parent main quarantine.',
+ description:'Keep all provider self-pins on the manually advanced ci-for-ci branch in one CI-gated Renovate PR.',
  matchManagers:['github-actions'],
  matchPackageNames:['/^codeandsolder\\/ci-workflows(?:\\/|$)/'],
  matchUpdateTypes:['digest','pinDigest'],
- enabled:false
+ groupName:'Provider CI self-pins',
+ groupSlug:'provider-ci-self-pins',
+ automerge:true,
+ automergeType:'pr'
 }]);
 require('node:child_process').execFileSync(process.execPath,['scripts/promote-strict-policy.mjs'],{stdio:'inherit'});
 assert.equal(fleet.ignoreTests,false);
