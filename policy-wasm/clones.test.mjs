@@ -17,8 +17,8 @@ assert.equal(golden.schema, 1);
 assert.equal(golden.cases.length, 23);
 
 function classify(root, raw, {scanRoot = '.', production = 100, testing = 140} = {}) {
-  const result = spawnSync(process.execPath, [
-    path.join(provider, 'run.mjs'), module, 'clones', root,
+  const result = spawnSync('bash', [
+    path.join(provider, 'run.sh'), module, 'clones', root,
     path.resolve(root, scanRoot), String(production), String(testing),
   ], {
     input: JSON.stringify(raw), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,

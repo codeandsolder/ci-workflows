@@ -22,10 +22,9 @@ jobs:
             scripts/rust-release-review.mjs
             policy-wasm/module.json
             policy-wasm/module.wasm.gz
-            policy-wasm/module.mjs
             policy-wasm/bridge.mjs
-            policy-wasm/run.mjs
-            policy-wasm/workspace.mjs
+            policy-wasm/run.sh
+            policy-wasm/wasmer.sh
           sparse-checkout-cone-mode: false
       - name: Queue review for the current stable release
         env:

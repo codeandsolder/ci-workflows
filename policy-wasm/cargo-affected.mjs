@@ -1,11 +1,10 @@
 // Cargo/Git process access stays native; dependency decisions execute in shared WASI.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { workspace } from './workspace.mjs';
 
-const runner = fileURLToPath(new URL('./run.mjs', import.meta.url));
+const runner = fileURLToPath(new URL('./run.sh', import.meta.url));
 const utf8 = new TextDecoder('utf-8', {fatal: true});
 
 function processCommand(root, executable, args, input, capture = true) {
@@ -24,7 +23,7 @@ function processCommand(root, executable, args, input, capture = true) {
 }
 
 function guest(module, root, operation, input) {
-  const output = processCommand(root, process.execPath,
+  const output = processCommand(root, 'bash',
     [runner, module, operation, root], JSON.stringify(input));
   return JSON.parse(output);
 }
@@ -33,12 +32,11 @@ function policyFile(root, config) {
   if (!config || path.isAbsolute(config) || config.includes('\0')) {
     throw new Error('policy config must be a checkout-relative file');
   }
-  const host = workspace(root);
-  const expected = '/workspace/' + config.replaceAll('\\', '/');
-  if (host.lookup(expected) !== 'f' + expected) {
+  const full = path.join(root, config);
+  if (path.relative(root, full) !== config || !lstatSync(full).isFile() || realpathSync(full) !== full) {
     throw new Error('policy config must be an ordinary file in the checkout');
   }
-  return path.join(host.root, config);
+  return full;
 }
 
 function changedPaths(root, base, head) {

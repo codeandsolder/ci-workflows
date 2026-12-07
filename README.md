@@ -275,7 +275,7 @@ to lint workflow YAML. This is enforcement of native GitHub Actions
 cancellation, not a custom polling daemon.
 
 The concurrency checker executes the provider's digest-verified Rust/WASI
-module with a thin Node host adapter, including sparse consumer checkouts.
+module executed by the SHA-verified Wasmer CLI using standard WASI filesystem capabilities, including sparse consumer checkouts. The guest discovers workflow paths itself; only its checkout is mounted, with no inherited host environment or network capability.
 It requires neither a Python runtime nor a Python package lockfile.
 
 Example validated workflow group (this declaration is necessarily local,
