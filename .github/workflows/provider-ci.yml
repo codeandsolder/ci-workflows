@@ -362,7 +362,7 @@ jobs:
         uses: ./.github/actions/finalize-sccache
 
   strict-rust:
-    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@97cb85406fb66ee52ac420c90c1fa590139cc64a # ci-for-ci-security
     with:
       rustflags: ""
       isolate-public-sccache-server: true
