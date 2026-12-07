@@ -758,7 +758,7 @@ fn observe(policy: &Policy, args: &[String]) -> Result<()> {
             .ok_or("No stable matching upstream release")?
             .clone();
         git(["fetch", "--no-tags", &remote, &format!("refs/tags/{tag}")])?;
-        tip = git(["rev-parse", "FETCH_HEAD^{commit}"])?;
+        tip = git(["rev-parse", concat!("FETCH_HEAD^", "{", "commit", "}")])?;
         require(
             ancestor(&tip, &branch_tip)?,
             "Upstream release is not on configured branch",
@@ -926,7 +926,7 @@ fn release(policy: &Policy, args: &[String]) -> Result<()> {
     ])?;
     Ok(())
 }
-pub(super) fn run(policy: &Policy, operation: &str, args: &[String]) -> Result<()> {
+pub fn run(policy: &Policy, operation: &str, args: &[String]) -> Result<()> {
     match (operation, args) {
         ("detect-cargo", []) => {
             let files = names(&["ls-files", "-z"])?;
