@@ -249,7 +249,7 @@ jobs:
 
       - name: Quarantine new external crates once across all workspaces
         if: inputs.strict-suites != '' && github.event_name == 'pull_request'
-        uses: ./.ci-workflows/.github/actions/cargo-release-quarantine
+        uses: codeandsolder/ci-workflows/.github/actions/cargo-release-quarantine@8de5c29b43d0dca1c58ee0753911a234bf6717ca
         with:
           base-ref: ${{ github.event.pull_request.base.sha }}
           lockfile: auto
