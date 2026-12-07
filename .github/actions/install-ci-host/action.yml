@@ -1,0 +1,7 @@
+name: Install shared CI host transport
+description: Install the digest-verified native Git and API transport without compiling anything
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/install-host.sh" "$RUNNER_TEMP/ci-host"

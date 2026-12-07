@@ -1,5 +1,6 @@
 //! Native Git/GitHub transport for portable CI policy. This binary executes
 //! Git operations that WASI cannot perform and delegates policy to Wasmer.
+mod health;
 mod tracker;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -84,7 +85,11 @@ fn run() -> Result<()> {
         module: PathBuf::from(module).canonicalize()?,
         root: env::current_dir()?.canonicalize()?,
     };
-    tracker::run(&policy, operation, rest)
+    if operation == "health" {
+        health::run(&policy, rest)
+    } else {
+        tracker::run(&policy, operation, rest)
+    }
 }
 
 fn main() -> ExitCode {

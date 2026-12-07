@@ -12,7 +12,7 @@ mkdir -p nested
 printf '[package]\nname="example"\nversion="0.1.0"\n' > nested/Cargo.toml
 verify() {
     : > output
-    bash "$here/detect-cargo.sh" "$root" output
+    GITHUB_OUTPUT="$root/output" bash "$here/../../../policy-wasm/host.sh" detect-cargo
     [[ $(cat output) == "rust=$1" ]]
 }
 verify false

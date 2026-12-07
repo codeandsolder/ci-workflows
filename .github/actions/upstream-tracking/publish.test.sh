@@ -21,7 +21,7 @@ git commit -qm rebased --allow-empty
 head=$(git rev-parse HEAD)
 git bundle create -q ../candidate.bundle HEAD ^"$ancestor"
 git checkout -q --detach "$base"
-publish() { node "$here/publish.mjs" main "$base" "$1" "$2" ../candidate.bundle; }
+publish() { bash "$here/../../../policy-wasm/host.sh" publish main "$base" "$1" "$2" ../candidate.bundle; }
 remote_ref() { git --git-dir=../origin.git rev-parse "$1"; }
 archive="refs/tags/fork-history/$base/$upstream"
 # Wrong exact candidate and missing upstream ancestry must both fail.
@@ -38,7 +38,7 @@ for path in .github/workflows/ci.yml .github/actions/helper/action.yml .cargo/co
   unsafe=$(git rev-parse HEAD)
   git bundle create -q ../unsafe.bundle HEAD ^"$ancestor"
   git checkout -q --detach "$base"
-  if node "$here/publish.mjs" main "$base" "$unsafe" "$upstream" ../unsafe.bundle; then exit 1; fi
+  if bash "$here/../../../policy-wasm/host.sh" publish main "$base" "$unsafe" "$upstream" ../unsafe.bundle; then exit 1; fi
   test "$(remote_ref refs/heads/main)" = "$base"
   if git --git-dir=../origin.git show-ref --verify --quiet "$archive"; then exit 1; fi
 done

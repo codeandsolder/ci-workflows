@@ -911,6 +911,19 @@ fn release(policy: &Policy, args: &[String]) -> Result<()> {
 }
 pub(super) fn run(policy: &Policy, operation: &str, args: &[String]) -> Result<()> {
     match (operation, args) {
+        ("detect-cargo", []) => {
+            let files = names(&["ls-files", "-z"])?;
+            let found = files
+                .iter()
+                .any(|name| name == "Cargo.toml" || name.ends_with("/Cargo.toml"));
+            output("rust", if found { "true" } else { "false" })
+        }
+        ("outcome", []) => {
+            let input: Value = serde_json::from_reader(std::io::stdin().lock())?;
+            let outcome: Value = policy.execute("upstream-outcome", &input)?;
+            println!("{}", serde_json::to_string(&outcome)?);
+            Ok(())
+        }
         ("prepare", _) => prepare(policy, args),
         ("publish", _) => publish(policy, args),
         ("observe", _) => observe(policy, args),
