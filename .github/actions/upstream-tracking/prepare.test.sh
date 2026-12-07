@@ -221,6 +221,48 @@ test ! -e .github/upstream-reconciliation/reviewed-source-sha
 git log --format=%s "$selected"..HEAD | grep -Fx 'post-checkpoint patch'
 verify
 
+fixture checkpoint-obsolete-patch
+# Historical changes can cancel each other before the reviewed integration.
+# Neither intermediate edit should conflict with subsequent upstream work.
+echo obsolete > common
+git commit -qam 'obsolete historical edit'
+echo common > common
+git commit -qam 'review removes obsolete historical edit'
+mkdir -p .github/upstream-reconciliation
+printf '%s\n' "$selected" > .github/upstream-reconciliation/reviewed-source-sha
+cp ../upstream/new new
+cp ../upstream/dependency.lock dependency.lock
+git add .
+git commit -qm reviewed-source
+echo independent > independent
+git add independent
+git commit -qm 'post-checkpoint independent patch'
+base=$(git rev-parse HEAD)
+echo later-upstream > ../upstream/common
+git -C ../upstream commit -qam 'later upstream edits the formerly touched file'
+selected=$(git -C ../upstream rev-parse HEAD)
+prepare reject
+test "$(cat common)" = later-upstream
+test "$(cat independent)" = independent
+test ! -e .github/upstream-reconciliation/reviewed-source-sha
+git log --format=%s "$selected"..HEAD | grep -Fx 'post-checkpoint independent patch'
+verify
+
+fixture checkpoint-real-conflict
+mkdir -p .github/upstream-reconciliation
+printf '%s\n' "$selected" > .github/upstream-reconciliation/reviewed-source-sha
+cp ../upstream/new new
+cp ../upstream/dependency.lock dependency.lock
+echo reviewed-fork-edit > common
+git add .
+git commit -qm reviewed-source
+base=$(git rev-parse HEAD)
+echo later-upstream > ../upstream/common
+git -C ../upstream commit -qam 'real conflict after checkpoint'
+selected=$(git -C ../upstream rev-parse HEAD)
+if prepare reject; then exit 1; fi
+test ! -e "$bundle"
+
 fixture upstream-rewrite
 # Simulate a previously integrated upstream tip, then an upstream force-push
 # replacing its history. The old upstream-only file must not become a patch.
@@ -336,4 +378,4 @@ selected=$(git -C ../upstream rev-parse HEAD)
 if prepare preserve; then exit 1; fi
 test ! -e "$bundle"
 
-echo "All eighteen real patch-rebase scenarios passed"
+echo "All twenty real patch-rebase scenarios passed"

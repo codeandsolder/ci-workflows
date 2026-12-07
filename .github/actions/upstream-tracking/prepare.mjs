@@ -115,7 +115,22 @@ function replay(commits, destination, { historical = false } = {}) {
 let patchHead = base;
 let patches = commitList(divergence, base);
 if (checkpoint !== null || git("rev-list", "--merges", base, "^" + divergence)) {
-  replay(patches, anchor, { historical: true });
+  if (checkpoint !== null) {
+    // The checkpoint's tree is the reviewed resolution against its upstream
+    // anchor. Earlier individual commits may have been superseded or absorbed;
+    // replaying them would reintroduce conflicts already resolved by review.
+    const reviewed = git("log", "--first-parent", "--full-history", "-1", "--format=%H", base, "--", CHECKPOINT);
+    if (!SHA.test(reviewed) || git("show", reviewed + ":" + CHECKPOINT) !== checkpoint) {
+      throw new Error("Cannot identify reviewed checkpoint tree");
+    }
+    git("checkout", "--detach", anchor);
+    git("read-tree", "--reset", "-u", reviewed);
+    git("rm", "-f", "--", CHECKPOINT);
+    commitIfChanged("-m", "Project reviewed source checkpoint onto upstream anchor");
+    replay(commitList(reviewed, base), git("rev-parse", "HEAD"), { historical: true });
+  } else {
+    replay(patches, anchor, { historical: true });
+  }
   git("read-tree", "--reset", "-u", base);
   if (checkpoint !== null) git("rm", "-f", "--", CHECKPOINT);
   commitIfChanged("-m", "Preserve reviewed historical integration resolutions");
