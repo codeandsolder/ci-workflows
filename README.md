@@ -508,6 +508,20 @@ Private builds use the existing managed sccache backend (Garage) and never creat
 
 The caller still controls toolchain, components, targets, `RUSTFLAGS`, timeout, command, and validation tier. Public callers may choose the GitHub-hosted runner label and Actions cache size. Private executor selection and compiler-cache backend are centralized. Existing direct-workflow jobs that hardcode `asus` must migrate to these shared workflows or update their own `runs-on` labels; a shared workflow cannot rewrite a separate caller's direct jobs.
 
+### Declared native command actions
+
+Use `native-action-manifest: path/to/action.json` in a managed private Linux
+Rust job or the native local CI provider to reuse verified deterministic
+command results through the existing sccache scheduler and CAS. Both dispatch
+through the same adapter after tests and before the ordinary `command`.
+The managed release must advertise `native-command-action-v1`. Public hosted
+runners currently use Mozilla sccache and cannot execute this contract;
+reject unsupported backends rather than create a separate cache. Prepare
+immutable tools and inputs (including digest-verified downloaded references)
+in `prepare-command` or earlier, then reference them from the manifest.
+Hardware, external mutation, live network, entropy/time-dependent actions
+and unknown dependencies belong in ordinary commands.
+
 ### Independent reference tools
 
 A caller that needs Python-based reference tooling may set `uv-version` to an

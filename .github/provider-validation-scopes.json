@@ -38,6 +38,8 @@
     "scripts/runner-availability*.mjs",
     "scripts/rust-release-review*.mjs",
     "scripts/test-local-ci.sh",
+    "scripts/native-command-action.sh",
+    "scripts/test-native-command-action.sh",
     "scripts/test-policy-wasm.sh",
     ".github/scripts/changed-validation*.mjs"
   ],

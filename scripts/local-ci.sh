@@ -293,6 +293,11 @@ rust_job() {
     local flags command prepare strict_output directories test_suites
     resolve_contract "$shared/.github/workflows/rust-sccache.yml"
     local -a native_inputs=(prepare-command command rust-toolchain validation-tier uv-version node-version rust-components rust-targets rustflags runner timeout-minutes cache-execution sccache-cache-scope sccache-cache-size-mib dependency-directories strict-suites ban-python-outside-ci python-ci-paths checkout-submodules apt-packages test-suites isolate-public-sccache-server test-phase test-artifact-group test-shard-count test-shard-index test-archive-assets test-dependencies-succeeded)
+    local native_action=''
+    if jq -e '.inputs | has("native-action-manifest")' <<<"$contract" >/dev/null; then
+        native_inputs+=(native-action-manifest)
+        native_action=$(input native-action-manifest)
+    fi
     local plain_suites=''
     if jq -e '.inputs | has("plain-test-suites")' <<<"$contract" >/dev/null; then
         native_inputs+=(plain-test-suites)
@@ -384,7 +389,7 @@ rust_job() {
     fi
     prepare=$(input prepare-command)
     command=$(input command)
-    [[ -n "$command" || -n "$changed_commands" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" ]] || fail "empty Rust validation operation"
+    [[ -n "$command" || -n "$changed_commands" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" || -n "$native_action" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
     if [[ -n "$STRICT_SUITES" ]]; then
         strict_scope_dependencies
@@ -402,6 +407,7 @@ rust_job() {
     fi
     if [[ -n "$test_suites" ]]; then test_suite_job "$test_suites"; fi
     if [[ -n "$plain_suites" ]]; then plain_suite_job "$plain_suites"; fi
+    if [[ -n "$native_action" ]]; then bash "$shared/scripts/native-command-action.sh" "$native_action" native; fi
     if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
     if [[ -n "$changed_commands" ]]; then
         node "$shared/.github/scripts/changed-validation.mjs" commits "$base" "$head" "$changed_commands"

@@ -159,6 +159,7 @@ jobs:
           node policy-wasm/run.mjs policy-wasm/module.json concurrency .
           node --test scripts/plain-test-suites.test.mjs
           bash scripts/test-local-ci-schedule.sh
+          bash scripts/test-native-command-action.sh
           bash scripts/test-local-ci.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
