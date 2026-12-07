@@ -6,6 +6,9 @@ mod ci_plan;
 mod clones;
 mod concurrency;
 mod expressions;
+#[cfg(not(target_os = "wasi"))]
+mod git_validation;
+mod merge_gate;
 mod quarantine;
 mod renovate_recheck;
 mod runner_admission;
@@ -83,6 +86,33 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         return Err("usage: ci-policy concurrency|sccache ROOT [STRICT_REF]".into());
     };
     let root = Path::new(&root);
+    #[cfg(not(target_os = "wasi"))]
+    let canonical_root = root.canonicalize()?;
+    #[cfg(not(target_os = "wasi"))]
+    let root = canonical_root.as_path();
+    if policy == "merge-gate" {
+        return match merge_gate::execute() {
+            Ok(()) => Ok(ExitCode::SUCCESS),
+            Err(problem) => {
+                eprintln!("Merge gate: {problem}");
+                Ok(ExitCode::from(1))
+            }
+        };
+    }
+    #[cfg(not(target_os = "wasi"))]
+    match policy.as_str() {
+        "provider-scope" => {
+            git_validation::provider_scope(root)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        "changed-validation" => {
+            return Ok(ExitCode::from(git_validation::changed_validation(
+                root,
+                &args.collect::<Vec<_>>(),
+            )?));
+        }
+        _ => (),
+    }
     if dispatch_stdin_policy(&policy)? {
         return Ok(ExitCode::SUCCESS);
     }
@@ -133,6 +163,12 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         String::new()
     };
     let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
+    #[cfg(not(target_os = "wasi"))]
+    let paths = if paths.is_empty() {
+        workspace::workflow_paths(root)?
+    } else {
+        paths
+    };
     let (problems, success, failure) = match policy.as_str() {
         "concurrency" => (
             concurrency::inspect(root, paths)?,

@@ -129,3 +129,77 @@ pub fn resolve(root: &Path, cwd: Option<&Path>, value: &str) -> Option<Resolved>
     };
     lookup(root, &candidate)
 }
+
+#[cfg(not(target_os = "wasi"))]
+pub fn workflow_paths(root: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    let directory = root.join(".github/workflows");
+    let relative = ".github/workflows";
+    let resolved =
+        resolve(root, Some(root), relative).ok_or("workflow directory escapes the checkout")?;
+    if resolved.kind != Kind::Directory {
+        return Ok(Vec::new());
+    }
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(resolved.path)? {
+        let entry = entry?;
+        let path = directory.join(entry.file_name());
+        if !matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("yml" | "yaml")
+        ) {
+            continue;
+        }
+        let name = path.to_str().ok_or("workflow path is not UTF-8")?;
+        let item = resolve(root, Some(root), name)
+            .ok_or_else(|| format!("workflow path escapes the checkout: {name}"))?;
+        if item.kind == Kind::File {
+            paths.push(path);
+        }
+    }
+    paths.sort_unstable();
+    Ok(paths)
+}
+
+#[cfg(all(test, unix))]
+mod native_tests {
+    use super::*;
+    use crate::test_fixture::Fixture;
+    use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn workflows_are_sorted_and_non_yaml_files_are_ignored()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let fixture = Fixture::create()?;
+        let root = fixture.root();
+        assert!(workflow_paths(root)?.is_empty());
+        let z = fixture.write(".github/workflows/z.yml", "jobs: {}")?;
+        let a = fixture.write(".github/workflows/a.yaml", "jobs: {}")?;
+        fixture.write(".github/workflows/ignored", "")?;
+        assert_eq!(workflow_paths(root)?, [a, z]);
+        Ok(())
+    }
+
+    #[test]
+    fn symlinks_are_followed_before_parent_traversal_and_escapes_fail_closed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let fixture = Fixture::create()?;
+        let outside = Fixture::create()?;
+        let root = fixture.root();
+        let script = fixture.write("scripts/build.sh", "")?;
+        fs::create_dir(root.join("scripts/inner"))?;
+        symlink("scripts/inner", root.join("link"))?;
+        symlink(outside.root(), root.join("escape"))?;
+        symlink("cycle", root.join("cycle"))?;
+        assert_eq!(
+            resolve(root, Some(root), "link/../build.sh").map(|entry| entry.path),
+            Some(script)
+        );
+        assert!(resolve(root, Some(root), "escape").is_none());
+        assert!(resolve(root, Some(root), "cycle").is_none());
+        fixture.write(".github/workflows/valid.yml", "jobs: {}")?;
+        let external = outside.write("external.yml", "jobs: {}")?;
+        symlink(external, root.join(".github/workflows/escape.yml"))?;
+        assert!(workflow_paths(root).is_err());
+        Ok(())
+    }
+}
