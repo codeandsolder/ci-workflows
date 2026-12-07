@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Fleet-wide CI-gated automerge for all proposed dependency updates with a 72-hour external crates.io release-age quarantine and weekly quarantined Rust nightly updates; first-party Git dependencies and trust roots are exempt.",
+  "description": "Fleet-wide CI-gated automerge with 72-hour external crates.io quarantine, OSV-verified security exceptions, and weekly quarantined Rust nightly updates.",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests",
@@ -208,5 +208,12 @@
   "platformAutomerge": false,
   "ignoreTests": false,
   "automerge": true,
-  "automergeType": "pr"
+  "automergeType": "pr",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "automerge": true,
+    "automergeType": "pr",
+    "minimumReleaseAge": null,
+    "rangeStrategy": "update-lockfile"
+  }
 }

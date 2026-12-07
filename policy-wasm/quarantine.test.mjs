@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { gather, guest, quarantine, lookupPublications } from './quarantine.mjs';
 
 const module = path.resolve(process.argv[2] ?? fileURLToPath(new URL('./module.json', import.meta.url)));
+const noSecurity = async (_url, options) => ({ok:true, json:async () => ({results:JSON.parse(options.body).queries.map(() => ({}))})});
 const source = 'registry+https://github.com/rust-lang/crates.io-index';
 const lock = (...packages) => 'version = 4\n' + packages.map(([name, version, registry = source]) =>
   '\n[[package]]\nname = ' + JSON.stringify(name) + '\nversion = ' + JSON.stringify(version) +
@@ -118,7 +119,7 @@ test('publication timestamps, lookup caching, and missing metadata fail closed',
       {num: '1.0.2', created_at: '2026-11-19T00:00:00.000001Z'},
     ]})};
   };
-  const result = await quarantine(module, f.root, base, 'auto', 72, response, now);
+  const result = await quarantine(module, f.root, base, 'auto', 72, response, now, undefined, noSecurity);
   assert.equal(requests, 1);
   assert.equal(result.count, 3);
   assert.equal(result.issues.length, 2);
@@ -202,7 +203,7 @@ test('first-party Git-only revisions never require crates.io, new external versi
     return {ok: true, json: async () => ({versions: [
       {num:'1.0.1', created_at:'2026-11-22T00:00:00Z'},
     ]})};
-  }, now);
+  }, now, undefined, noSecurity);
   assert.equal(requests, 1);
   assert.equal(result.count, 1);
   assert.equal(result.issues.length, 1);
@@ -281,4 +282,38 @@ test('large initial lockfile receives a bounded paced request budget', async () 
   assert.equal(calls, 800);
   assert.equal(waits.length, 799);
   assert.equal(result['crate-799']['1'].kind, 'found');
+});
+
+test('OSV exemption applies only to actual fixed versions and not unrelated young crates', async t => {
+  const f = fixture(t);
+  f.write('Cargo.lock', lock(['affected', '1.0.0'], ['unrelated', '1.0.0']));
+  f.write('independent/Cargo.lock', lock(['affected','1.0.0']));
+  const base = f.baseline();
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const publication = async () => ({ok:true, json:async () => ({versions:[
+    {num:'1.0.1', created_at:'2026-12-07T10:00:00Z'},
+    {num:'1.0.2', created_at:'2026-12-07T10:00:00Z'},
+  ]})});
+  const osv = ({informational = null, fail = false, candidateVulnerable = false} = {}) => async (url, options) => {
+    if (fail) throw new Error('OSV unavailable');
+    if (url.endsWith('/querybatch')) {
+      return {ok:true,json:async () => ({results:JSON.parse(options.body).queries.map(q =>
+        q.package.name === 'affected' && (q.version === '1.0.0' || candidateVulnerable) ? {vulns:[{id:'RUSTSEC-test'}]} : {})})};
+    }
+    assert.ok(url.endsWith('/RUSTSEC-test'));
+    return {ok:true,json:async () => ({id:'RUSTSEC-test', affected:[{
+      package:{name:'affected',ecosystem:'crates.io'},
+      ranges:[{type:'SEMVER',events:[{introduced:'0'},{fixed:'1.0.1'}]}],
+      database_specific:{informational},
+    }]})};
+  };
+  const run = request => quarantine(module, f.root, base, 'auto', 72, publication, now, fakeTransport().transport, request);
+  f.write('Cargo.lock', lock(['affected','1.0.2'],['unrelated','1.0.1']));
+  const fixed = await run(osv());
+  assert.deepEqual(fixed.issues, ['unrelated 1.0.1: published 2026-12-07T10:00:00Z, younger than 72h']);
+  assert.equal((await run(osv({informational:'unmaintained'}))).issues.length, 2);
+  assert.equal((await run(osv({fail:true}))).issues.length, 2);
+  assert.equal((await run(osv({candidateVulnerable:true}))).issues.length, 2);
+  f.write('Cargo.lock', lock(['affected','1.0.0'],['affected','1.0.1']));
+  assert.equal((await run(osv())).issues.length, 1, 'retaining the vulnerable version does not fix it');
 });

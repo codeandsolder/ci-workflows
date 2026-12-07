@@ -1,5 +1,5 @@
 name: Cargo release-age quarantine
-description: Reject newly introduced crates.io package versions younger than a configured age.
+description: Reject young crates.io versions unless OSV verifies removal of an affected predecessor and a fixed version.
 inputs:
   base-ref:
     description: Commit/ref whose lockfile is the comparison baseline.
@@ -18,7 +18,7 @@ inputs:
     default: "true"
 outputs:
   eligible:
-    description: true when all newly introduced crates.io versions have cleared quarantine.
+    description: true when all new crates.io versions have cleared quarantine or an OSV security exemption.
     value: ${{ steps.quarantine.outputs.eligible }}
 runs:
   using: composite
