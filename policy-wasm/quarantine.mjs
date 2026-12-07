@@ -6,10 +6,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { workspace } from './workspace.mjs';
 
 const utf8 = new TextDecoder('utf-8', {fatal: true});
-const runner = fileURLToPath(new URL('./run.mjs', import.meta.url));
+const runner = fileURLToPath(new URL('./run.sh', import.meta.url));
 
 function command(root, bin, args, input) {
   const result = spawnSync(bin, args, {cwd: root, input, maxBuffer: 128 * 1024 * 1024});
@@ -56,7 +55,7 @@ function checkedFile(host, file) {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
     throw error;
   }
-  if (host.lookup('/workspace/' + file) !== 'f/workspace/' + file) {
+  if (realpathSync(full) !== full) {
     throw new Error('lockfile path escapes or aliases checkout: ' + file);
   }
   return full;
@@ -85,7 +84,7 @@ function removedManifest(host, file) {
 }
 
 export function gather(root, ref, selector) {
-  const host = workspace(root);
+  const host = {root: realpathSync(root)};
   selector = normalizedSelector(selector);
   const commit = git(host.root, 'rev-parse', '--verify', '--end-of-options', ref + '^{commit}').trim();
   const baseline = new Set(git(host.root, 'ls-tree', '-r', '--name-only', '-z', commit).split('\0'));
@@ -108,7 +107,7 @@ export function gather(root, ref, selector) {
 }
 
 export function guest(module, root, mode, input) {
-  return JSON.parse(command(root, process.execPath, [runner, module, mode, root], JSON.stringify(input)));
+  return JSON.parse(command(root, 'bash', [runner, module, mode, root], JSON.stringify(input)));
 }
 
 function publication(timestamp) {

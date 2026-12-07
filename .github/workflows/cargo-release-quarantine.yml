@@ -45,9 +45,8 @@ jobs:
           sparse-checkout: |
             .github/actions/cargo-release-quarantine/action.yml
             .github/actions/cargo-release-quarantine/fetch_baseline.sh
-            policy-wasm/run.mjs
-            policy-wasm/workspace.mjs
-            policy-wasm/module.mjs
+            policy-wasm/run.sh
+            policy-wasm/wasmer.sh
             policy-wasm/module.json
             policy-wasm/module.wasm.gz
             policy-wasm/quarantine.mjs

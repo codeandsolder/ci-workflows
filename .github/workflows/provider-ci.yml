@@ -138,14 +138,14 @@ jobs:
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash
         run: |
-          node policy-wasm/build.mjs "$RUNNER_TEMP/ci-policy"
+          bash policy-wasm/build.sh "$RUNNER_TEMP/ci-policy"
       - name: Verify the build against the checked-in policy bundle
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         id: bundle
-        run: node policy-wasm/package.mjs verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
+        run: bash policy-wasm/package.sh verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
       - name: Exercise the raw compiler output
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
-        run: node policy-wasm/run.mjs "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
+        run: bash policy-wasm/run.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
       - name: Test policy fixtures against a distinct compiler build
         if: ${{ (steps.classify.outputs.portable-policy == 'true') && (steps.bundle.outputs.identical != 'true') }}
         run: bash scripts/test-policy-wasm.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm"
@@ -153,10 +153,10 @@ jobs:
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash
         run: |
-          node --test policy-wasm/workspace.test.mjs policy-wasm/package.test.mjs
+          bash policy-wasm/package.test.sh
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
-          node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
-          node policy-wasm/run.mjs policy-wasm/module.json concurrency .
+          bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
+          bash policy-wasm/run.sh policy-wasm/module.json concurrency .
           node --test scripts/plain-test-suites.test.mjs
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-native-command-action.sh
@@ -183,7 +183,7 @@ jobs:
           test -f "$gate/languages/tools/install.sh"
           test -f "$gate/languages/tools/build.sh"
           test -f "$gate/rust-toolchain.toml"
-          node "$gate/policy-wasm/run.mjs" "$gate/policy-wasm/module.json" concurrency "$GITHUB_WORKSPACE"
+          bash "$gate/policy-wasm/run.sh" "$gate/policy-wasm/module.json" concurrency "$GITHUB_WORKSPACE"
       - name: Verify real Renovate recheck CLI orchestration
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         run: node --test scripts/renovate-quarantine-recheck.integration.test.mjs

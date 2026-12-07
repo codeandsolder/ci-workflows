@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Install the immutable upstream Wasmer CLI, not an arbitrary PATH executable.
+set -euo pipefail
+version=7.6.0
+case "$(uname -s)/$(uname -m)" in
+    Linux/x86_64) asset=wasmer-linux-amd64.tar.gz; digest=82f7efcd2af16a79498d2edde4ea1b6588440c88e7ec82560feea92f6fd5c417 ;;
+    Linux/aarch64|Linux/arm64) asset=wasmer-linux-aarch64.tar.gz; digest=e9371a45b30661c78810119b2a130f76762b52562f5a50881d1096e6eb3f0f10 ;;
+    Darwin/arm64) asset=wasmer-darwin-arm64.tar.gz; digest=d3f071b3c09cf0ba847d0a734ee8da50fe37d4c97d2cea36a7230cf93cbe227a ;;
+    *) echo 'No pinned Wasmer release for this host' >&2; exit 2 ;;
+esac
+# Hosted jobs use their private temporary directory; local builds reuse the
+# same versioned tools directory. No dependency on a process-global PATH.
+if [[ -n ${RUNNER_TEMP:-} ]]; then
+    directory="$RUNNER_TEMP/wasmer-$version"
+else
+    directory="$HOME/tools/wasmer-$version"
+fi
+mkdir -p "$directory/bin"
+hash() {
+    if command -v sha256sum >/dev/null; then sha256sum -- "$1" | cut -d ' ' -f1
+    else shasum -a 256 -- "$1" | cut -d ' ' -f1; fi
+}
+valid() {
+    [[ -x "$directory/bin/wasmer" ]] || return 1
+    if [[ $asset == wasmer-linux-amd64.tar.gz ]]; then
+        [[ $(hash "$directory/bin/wasmer") == 74937d90dfa8af66ba7c67e5d8123679ed2c5c59bc77ac9e01de8757330cb2be ]]
+    else
+        [[ -s "$directory/verified.sha256" ]] &&
+            [[ $(cat "$directory/verified.sha256") == "$digest $(hash "$directory/bin/wasmer")" ]]
+    fi
+}
+if ! valid; then
+    scratch=$(mktemp -d "$directory/.install.XXXXXXXX")
+    trap 'rm -rf -- "$scratch"' EXIT
+    curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 300 \
+        --proto '=https' --proto-redir '=https' --output "$scratch/archive" \
+        "https://github.com/wasmerio/wasmer/releases/download/v$version/$asset"
+    [[ $(hash "$scratch/archive") == "$digest" ]] || { echo 'Wasmer release checksum mismatch' >&2; exit 2; }
+    tar -xOf "$scratch/archive" bin/wasmer > "$scratch/wasmer"
+    chmod 755 "$scratch/wasmer"
+    [[ $("$scratch/wasmer" --version) == "wasmer $version" ]]
+    printf '%s %s\n' "$digest" "$(hash "$scratch/wasmer")" > "$scratch/verified.sha256"
+    mv -f -- "$scratch/wasmer" "$directory/bin/wasmer"
+    mv -f -- "$scratch/verified.sha256" "$directory/verified.sha256"
+    valid
+fi
+printf '%s\n' "$directory/bin/wasmer"

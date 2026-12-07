@@ -3,5 +3,5 @@
 # checkout newline conversion change the digest on another host.
 /policy-wasm/Cargo.toml -text
 /policy-wasm/Cargo.lock -text
-/policy-wasm/build.mjs -text
+/policy-wasm/build.sh -text
 /policy-wasm/src/** -text
