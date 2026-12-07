@@ -825,3 +825,16 @@ then a versioned provider release and advances `ci-release`. Consumers select
 the tool bundle from the exact provider checkout, not a mutable "latest" asset
 or a separate tool version list. Candidate provider validation explicitly
 builds its not-yet-published inputs; consumers never fall back to such a build.
+
+### Automated lockfile security repair
+
+`scripts/security-repair.sh SCANNER SCRATCH_DIRECTORY [--apply] [--max-prs N] (--fleet|OWNER/REPOSITORY...)`
+audits every tracked Cargo.lock by exact registry identity using cargo-anoint's
+standalone lockfile interface. It clones with blob filtering, checks out only
+affected repositories, independently compares security findings before and after
+a targeted repair, and accepts only strict reductions with no new findings.
+It submits only Cargo.lock changes with normal CI-gated automerge, avoids
+competing with existing Renovate security PRs, and opens or updates a dedicated
+issue when source changes or standalone build-input materialization are needed.
+Dry-run is the default. Scratch checkouts are removed on exit. Use the existing
+managed GitHub App credentials and the verified shared CI release scanner.

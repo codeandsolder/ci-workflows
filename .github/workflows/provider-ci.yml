@@ -131,6 +131,9 @@ jobs:
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
           rustflags: ""
+      - name: Exercise automatic security repair against a real Git and Cargo fixture
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        run: bash scripts/test-security-repair.sh
       - name: Build portable module
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash
