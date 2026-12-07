@@ -290,6 +290,11 @@ rust_job() {
         native_inputs+=(plain-test-suites)
         plain_suites=$(input plain-test-suites)
     fi
+    # Hosted restoration is a transport optimization only. Caller commands
+    # own digest verification and use the same persistent reference path locally.
+    if jq -e '.inputs | has("reference-input-cache-glob")' <<<"$contract" >/dev/null; then
+        native_inputs+=(reference-input-cache-glob)
+    fi
     only_inputs "${native_inputs[@]}"
     require_input validation-tier routine
     require_input cache-execution native
