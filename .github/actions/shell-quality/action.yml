@@ -13,12 +13,16 @@ runs:
   steps:
     - name: Install pinned ShellCheck
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" shellcheck "$RUNNER_TEMP/shellcheck"
     - name: Check Bash and POSIX shell issues
       shell: bash
       run: node "$GITHUB_ACTION_PATH/../../../languages/run.mjs" shellcheck "${{ inputs.manifest }}" "$RUNNER_TEMP/shellcheck/shellcheck"
     - name: Install pinned shfmt
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" shfmt "$RUNNER_TEMP/shfmt"
     - name: Parse all shell dialects and optionally enforce formatting
       shell: bash

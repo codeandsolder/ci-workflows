@@ -588,6 +588,8 @@ jobs:
       - run: bash languages/tools/test.sh
       - name: Verify the existing immutable release
         if: steps.recipe.outputs.needed == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: languages/tools/install.sh actionlint "$RUNNER_TEMP/verified-tools" --published
       - name: Assemble and verify release payload
         if: steps.recipe.outputs.needed == 'true'
