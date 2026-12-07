@@ -17,6 +17,7 @@ mod stable_review;
 mod test_fixture;
 mod toolchain;
 mod upstream_outcome;
+mod upstream_policy;
 mod workflow;
 mod workflow_inputs;
 mod workspace;
@@ -58,6 +59,14 @@ fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
         }
         "clones-annotation-diff" => {
             clones::emit_proof()?;
+            return Ok(true);
+        }
+        "upstream-ci-paths"
+        | "upstream-generated-paths"
+        | "upstream-claim"
+        | "upstream-observation"
+        | "upstream-releases" => {
+            upstream_policy::execute(policy)?;
             return Ok(true);
         }
         "upstream-outcome" => {

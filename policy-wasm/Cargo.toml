@@ -20,3 +20,11 @@ syn = { version = "3", default-features = false, features = ["full", "parsing", 
 
 [profile.release]
 lto = "thin"
+
+[features]
+host = []
+
+[[bin]]
+name = "ci-host"
+path = "src/host/main.rs"
+required-features = ["host"]
