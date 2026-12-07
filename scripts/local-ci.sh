@@ -306,6 +306,11 @@ rust_job() {
             ' "$cache_glob" || fail "reference cache glob must match repository files"
         fi
     fi
+    local changed_commands=''
+    if jq -e '.inputs | has("changed-commands")' <<<"$contract" >/dev/null; then
+        native_inputs+=(changed-commands)
+        changed_commands=$(input changed-commands)
+    fi
     only_inputs "${native_inputs[@]}"
     require_input validation-tier routine
     require_input cache-execution native
@@ -371,7 +376,7 @@ rust_job() {
     fi
     prepare=$(input prepare-command)
     command=$(input command)
-    [[ -n "$command" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" ]] || fail "empty Rust validation operation"
+    [[ -n "$command" || -n "$changed_commands" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
     if [[ -n "$STRICT_SUITES" ]]; then
         strict_scope_dependencies
@@ -390,6 +395,9 @@ rust_job() {
     if [[ -n "$test_suites" ]]; then test_suite_job "$test_suites"; fi
     if [[ -n "$plain_suites" ]]; then plain_suite_job "$plain_suites"; fi
     if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
+    if [[ -n "$changed_commands" ]]; then
+        node "$shared/.github/scripts/changed-validation.mjs" commits "$base" "$head" "$changed_commands"
+    fi
 }
 # Resolve and execute one immutable job in a separate scratch namespace.
 # Native jobs retain the original target so the focused check can reuse it;

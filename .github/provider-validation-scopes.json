@@ -37,7 +37,8 @@
     "scripts/runner-availability*.mjs",
     "scripts/rust-release-review*.mjs",
     "scripts/test-local-ci.sh",
-    "scripts/test-policy-wasm.sh"
+    "scripts/test-policy-wasm.sh",
+    ".github/scripts/changed-validation*.mjs"
   ],
   "provider-checks": [
     ".github/actions/actionlint-policy/**",
@@ -61,7 +62,8 @@
     "policy-wasm/**",
     "rust-toolchain.toml",
     "scripts/nightly-toolchain*.mjs",
-    "scripts/promote-strict-policy.mjs"
+    "scripts/promote-strict-policy.mjs",
+    ".github/scripts/changed-validation*.mjs"
   ],
   "renovate-policy-check": [
     "renovate.json",
@@ -92,7 +94,8 @@
     "languages/tools/**",
     "policy-wasm/**",
     "rust-toolchain.toml",
-    "smoke-cache/**"
+    "smoke-cache/**",
+    ".github/scripts/changed-validation*.mjs"
   ],
   "sccache-smoke": [
     ".github/actions/cargo-release-quarantine/**",
@@ -113,7 +116,8 @@
     "languages/tools/**",
     "policy-wasm/**",
     "rust-toolchain.toml",
-    "smoke-cache/**"
+    "smoke-cache/**",
+    ".github/scripts/changed-validation*.mjs"
   ],
   "source-quality-smoke": [
     "**/*.java",

@@ -90,6 +90,7 @@ jobs:
       rust-components: "clippy rustfmt"
       dependency-directories: '["."]'
       command: test "\$SCCACHE_BIN" = "\$RUSTC_WRAPPER"; echo second-native-job-executed
+      changed-commands: '[{"name":"scope","paths":["README.md"],"command":"echo scoped-native-job-executed"}]'
   gate:
     if: \${{ always() }}
     needs: [rust, rust-second]
@@ -124,6 +125,7 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'Timing: native test ignored '* ]]
     [[ $(<"$tmp/pass.log") == *'Generated '* ]]
     [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
+    [[ $(<"$tmp/pass.log") == *'scoped-native-job-executed'* ]]
     [[ $(<"$tmp/pass.log") == *'Merge gate: all 2 dependency results match'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: nested'* ]]
@@ -141,6 +143,27 @@ git -C "$repo" commit -qm candidate
         exit 1
     fi
     [[ $(<"$tmp/missing.log") == *'missing required CI operation: strict-rust'* ]]
+    # A scoped-only operation with unchanged inputs must succeed without
+    # executing its command; the same workflow is present in both commits.
+    cat >.github/workflows/unconventional.yaml <<YAML
+name: Path-scoped native operation
+on:
+  push:
+    branches: [main]
+jobs:
+  rust:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
+    with:
+      changed-commands: '[{"name":"scope","paths":["src"],"command":"exit 37"}]'
+YAML
+    git add .github/workflows/unconventional.yaml
+    git commit -qm scoped-workflow
+    scoped_base=$(git rev-parse HEAD)
+    printf 'unrelated\n' >>README.md
+    git add README.md
+    git commit -qm scoped-docs
+    bash "$provider/scripts/local-ci.sh" "$scoped_base" main "$skills_repo" "$provider" rust-sccache >"$tmp/scoped-skip.log" 2>&1 || { cat "$tmp/scoped-skip.log"; exit 1; }
+    [[ $(<"$tmp/scoped-skip.log") == *'Path-scoped validation [scope]: unchanged contract'* ]]
     # Distinct native configurations cannot produce one focused context.
     cat >.github/workflows/unconventional.yaml <<YAML
 name: Conflicting native context
