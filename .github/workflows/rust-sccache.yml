@@ -629,7 +629,7 @@ jobs:
           CHANGED_COMMANDS: ${{ inputs.changed-commands }}
         run: |
           set -euo pipefail
-          node .ci-workflows/.github/scripts/changed-validation.mjs github "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH" "$GITHUB_SHA" "$CHANGED_COMMANDS"
+          bash .ci-workflows/policy-wasm/host.sh changed-validation github "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH" "$GITHUB_SHA" "$CHANGED_COMMANDS"
 
       - name: Collect mandatory dependency scan
         if: always() && steps.dependency-scan.outputs.scan-state != ''

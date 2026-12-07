@@ -67,7 +67,7 @@ take precedence. This does not skip any required or focused tests.
 
 The opt-in `changed-commands` operations use the
 immutable base and head of this same plan, via the pinned provider
-`.github/scripts/changed-validation.mjs`. Its literal-path tree comparison
+`ci-host changed-validation`. Its literal-path tree comparison
 and failure behavior are shared with hosted CI. Unconditional commands and
 all mandatory test scopes still run; only the declared additional check may
 be skipped when its complete input/output contract is unchanged.

@@ -21,7 +21,7 @@ JDK/Gradle and run PMD.
 Run directly with a checked-out caller and a compatible Gradle wrapper or
 suitable local Gradle installation:
 
-  node languages/detect.mjs /path/to/caller /tmp/java-manifest.json
+  (cd /path/to/caller && bash /path/to/ci-workflows/policy-wasm/host.sh detect-languages /tmp/java-manifest.json)
   gradle --no-daemon -p languages/java analyzeJava -PsourceRoot=/path/to/caller -PsourceManifest=/tmp/java-manifest.json
 
 Java and Rust are independent language modules; the detector emits both.
