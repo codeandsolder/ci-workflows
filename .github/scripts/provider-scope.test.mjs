@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selected } from './provider-scope.mjs';
+import { selected, selectAll } from './provider-scope.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'provider-scope-'));
@@ -89,21 +89,14 @@ test('changing gate or classifier forces all scoped validations', t => {
   }
 });
 
-test('manifest scopes have matching unconditional workflows and explicit terminal dependencies', () => {
-  const scopes = JSON.parse(readFileSync(new URL('../provider-validation-scopes.json', import.meta.url), 'utf8'));
-  for (const name of Object.keys(scopes)) {
-    const source = readFileSync(new URL('../workflows/' + name + '.yml', import.meta.url), 'utf8');
-    assert.match(source, /^  pull_request:$/m);
-    assert.match(source, /^  merge_group:$/m);
-    assert.doesNotMatch(source.split(/^jobs:/m)[0], /^    paths:/m);
-    assert.match(source, new RegExp('^      scope: ' + name + '$', 'm'));
-    const jobs = [...source.split(/^jobs:/m)[1].matchAll(/^  ([a-z0-9-]+):$/gm)].map(match => match[1]);
-    const terminal = source.split(/^  terminal:$/m)[1];
-    assert.match(terminal, /if: \$\{\{ always\(\) \}\}/);
-    assert.deepEqual(terminal.match(/needs: \[([^\]]+)\]/)[1].split(', '), jobs.filter(job => job !== 'terminal'));
-  }
+test('all suites are independently selected for one immutable revision', t => {
+  const { root, write, commit, base } = fixture(t);
+  write('src/nested/code.rs', 'new\n');
+  commit('source change');
+  const scopes = { code: ['src/**'], docs: ['README.md'] };
+  assert.deepEqual(selectAll(root, 'push', {before: base}, scopes), {code: true, docs: false});
+  assert.deepEqual(selectAll(root, 'push', {}, scopes), {code: true, docs: true});
 });
-
 test('provider smoke selection includes shared runtime and policy dependencies', t => {
   const { root, write, commit, base } = fixture(t);
   const scopes = JSON.parse(readFileSync(new URL('../provider-validation-scopes.json', import.meta.url), 'utf8'));

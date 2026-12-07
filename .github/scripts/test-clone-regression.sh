@@ -2,7 +2,6 @@
 # Integration test with real Git baselines, real doppelscan and generated Rust.
 set -Eeuo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-node "$script_dir/../../policy-wasm/clones.test.mjs" "$script_dir/../../policy-wasm/module.json"
 test_dir="$(mktemp -d)"
 trap 'rm -rf -- "$test_dir"' EXIT
 repo="$test_dir/repo"

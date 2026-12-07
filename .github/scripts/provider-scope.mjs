@@ -6,9 +6,8 @@ const commonPaths = [
   '.github/provider-validation-scopes.json',
   '.github/scripts/provider-scope.mjs',
   '.github/scripts/provider-scope.test.mjs',
-  '.github/workflows/provider-scope.yml',
+  '.github/workflows/provider-ci.yml',
   '.github/workflows/merge-gate.yml',
-  '.github/workflows/merge-gate-smoke.yml',
   '.github/actions/merge-gate/**',
 ];
 
@@ -55,12 +54,17 @@ export function selected(root, event, payload, paths) {
   return result.status !== 0;
 }
 
+export function selectAll(root, event, payload, scopes) {
+  return Object.fromEntries(Object.entries(scopes).map(([name, paths]) =>
+    [name, selected(root, event, payload, paths)]));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const name = process.argv[2];
   const scopes = JSON.parse(readFileSync(new URL('../provider-validation-scopes.json', import.meta.url), 'utf8'));
-  if (!Object.hasOwn(scopes, name)) throw new Error('Unknown provider validation scope: ' + name);
   const payload = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-  const required = selected(process.cwd(), process.env.GITHUB_EVENT_NAME, payload, scopes[name]);
-  console.log(name + ': selected=' + required);
-  appendFileSync(process.env.GITHUB_OUTPUT, 'selected=' + required + '\n');
+  const results = selectAll(process.cwd(), process.env.GITHUB_EVENT_NAME, payload, scopes);
+  for (const [name, required] of Object.entries(results)) {
+    console.log(name + ': selected=' + required);
+    appendFileSync(process.env.GITHUB_OUTPUT, name + '=' + required + '\n');
+  }
 }

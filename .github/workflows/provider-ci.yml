@@ -1,0 +1,631 @@
+name: Provider validation
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  selection:
+    name: Classify scopes and run local integration tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    outputs:
+      clone-regression-smoke: ${{ steps.classify.outputs.clone-regression-smoke }}
+      portable-policy: ${{ steps.classify.outputs.portable-policy }}
+      provider-checks: ${{ steps.classify.outputs.provider-checks }}
+      renovate-policy-check: ${{ steps.classify.outputs.renovate-policy-check }}
+      rust-dependency-quality-smoke: ${{ steps.classify.outputs.rust-dependency-quality-smoke }}
+      rust-test-impact-smoke: ${{ steps.classify.outputs.rust-test-impact-smoke }}
+      sccache-smoke: ${{ steps.classify.outputs.sccache-smoke }}
+      source-quality-smoke: ${{ steps.classify.outputs.source-quality-smoke }}
+      upstream-tracking-test: ${{ steps.classify.outputs.upstream-tracking-test }}
+      zipp-python: ${{ steps.classify.outputs.zipp-python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Determine required suites
+        id: classify
+        run: node .github/scripts/provider-scope.mjs
+      - run: node --test scripts/nightly-toolchain.test.mjs .github/actions/merge-gate/evaluate.test.mjs .github/scripts/provider-scope.test.mjs
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - run: node scripts/promote-strict-policy.mjs
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - run: bash .github/actions/install-rust-toolchain/test.sh
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - run: bash .github/actions/native-packages/test.sh
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - run: node --test languages/detect.test.mjs languages/run.test.mjs .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - name: Exercise independent Naga crate inside a caller Cargo workspace
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          caller="$(mktemp -d "$RUNNER_TEMP/nested-caller.XXXXXX")"
+          printf '[package]\nname = "caller"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\nmembers = ["tools/*"]\n' > "$caller/Cargo.toml"
+          mkdir -p "$caller/.shared-language-quality/languages"
+          cp -a languages/wgsl "$caller/.shared-language-quality/languages/wgsl"
+          cargo metadata --locked --no-deps --format-version 1 \
+            --manifest-path "$caller/.shared-language-quality/languages/wgsl/Cargo.toml" \
+            > "$RUNNER_TEMP/nested-wgsl-metadata.json"
+          node -e 'const assert = require("node:assert/strict"); const metadata = require(process.argv[1]); assert.equal(metadata.packages.length, 1); assert.equal(metadata.packages[0].name, "shared-ci-wgsl-quality"); assert.equal(metadata.workspace_root, metadata.packages[0].manifest_path.replace(/\/Cargo.toml$/, ""));' \
+            "$RUNNER_TEMP/nested-wgsl-metadata.json"
+      - uses: ./.github/actions/resolve-rust-toolchain
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - name: Enforce Rust CI sccache rules on provider workflows
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        uses: ./.github/actions/rust-ci-sccache-policy
+      - name: Verify the checked-out workflow cancellation policy
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        uses: ./.github/actions/workflow-concurrency-policy
+      - name: Validate workflow structure and expressions
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        uses: ./.github/actions/actionlint-policy
+      - name: Verify shared Renovate invariants
+        if: ${{ steps.classify.outputs.renovate-policy-check == 'true' }}
+        run: |
+          node scripts/check-renovate-policy.cjs
+          node --test scripts/native-renovate-automerge.test.mjs
+      - name: Test tracker contract and observation gate
+        if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
+        run: node --test .github/actions/upstream-tracking/*.test.mjs
+      - name: Test persistent observation state
+        if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
+        run: bash .github/actions/upstream-tracking/observe.integration.test.sh
+      - name: Test real merge and rebase scenarios
+        if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
+        run: bash .github/actions/upstream-tracking/prepare.test.sh
+      - name: Test exact-revision publication and concurrent changes
+        if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
+        run: bash .github/actions/upstream-tracking/publish.test.sh
+      - name: Test generated-file commit boundaries
+        if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
+        run: bash .github/actions/upstream-tracking/generated.test.sh
+      - name: Test exact release tag publication
+        if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
+        run: bash .github/actions/upstream-tracking/releases.integration.test.sh
+      - name: Verify exact, renamed, existing-edit, move and advisory clones
+        if: ${{ steps.classify.outputs.clone-regression-smoke == 'true' }}
+        uses: ./.github/actions/clone-regression-test
+      - name: Verify public/private runner selection and managed cache backends
+        if: ${{ steps.classify.outputs.sccache-smoke == 'true' }}
+        run: |
+          node .github/scripts/check-runner-routing.cjs
+          node .github/scripts/test-public-cache-key.cjs
+          node .github/scripts/test-cross-cache-stats.cjs
+
+  strict-rust:
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      rustflags: ""
+      rust-targets: wasm32-wasip1
+      strict-suites: |
+        [
+          {"name":"smoke-cache","directory":"smoke-cache"},
+          {"name":"portable-native","directory":"policy-wasm"},
+          {"name":"portable-wasi","directory":"policy-wasm","cargo":["--locked","--workspace","--bins","--target","wasm32-wasip1"]}
+        ]
+      command: cargo test --manifest-path policy-wasm/Cargo.toml --locked
+
+  clone-gate:
+    if: ${{ needs.selection.outputs.clone-regression-smoke == 'true' }}
+    needs: selection
+    uses: ./.github/workflows/clone-regression.yml
+
+  cargo-release-age:
+    needs: selection
+    if: ${{ (github.event_name == 'pull_request') && needs.selection.outputs.portable-policy == 'true' }}
+    uses: ./.github/workflows/cargo-release-quarantine.yml
+
+  validate:
+    if: ${{ needs.selection.outputs.portable-policy == 'true' }}
+    needs: selection
+    name: Validate portable shared CI module
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/resolve-rust-toolchain
+        id: compiler
+      - uses: ./.github/actions/install-rust-toolchain
+        with:
+          toolchain: ${{ steps.compiler.outputs.channel }}
+          targets: wasm32-wasip1
+          components: clippy,rustfmt
+          select: "true"
+      - name: Setup mandatory sccache
+        uses: ./.github/actions/setup-sccache
+        with:
+          rust-toolchain: ${{ steps.compiler.outputs.channel }}
+          rustflags: ""
+      - name: Build portable module
+        shell: bash
+        run: |
+          node policy-wasm/build.mjs "$RUNNER_TEMP/ci-policy"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci-policy-wasm
+          path: ${{ runner.temp }}/ci-policy/wasm32-wasip1/release/ci-policy.wasm
+          if-no-files-found: error
+      - name: Test host bridge, freshly built and bundled policy
+        shell: bash
+        run: |
+          node --test policy-wasm/workspace.test.mjs
+          bash scripts/test-policy-wasm.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm"
+          node policy-wasm/run.mjs "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
+          node policy-wasm/package.mjs verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
+          bash scripts/test-policy-wasm.sh policy-wasm/module.json
+          node policy-wasm/run.mjs policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
+          node policy-wasm/run.mjs policy-wasm/module.json concurrency .
+          node --test scripts/plain-test-suites.test.mjs
+          bash scripts/test-local-ci-schedule.sh
+          bash scripts/test-local-ci.sh
+      - name: Verify the actual sparse caller checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          gate="$RUNNER_TEMP/sparse-ci-policy"
+          git clone --shared --no-checkout "$GITHUB_WORKSPACE" "$gate"
+          awk '$0 == "          sparse-checkout: |" { reading=1; next } reading && /^            / { sub(/^            /, ""); print; next } reading { exit }' .github/workflows/workflow-concurrency.yml |
+            git -C "$gate" sparse-checkout set --no-cone --stdin
+          git -C "$gate" checkout --detach "$(git rev-parse HEAD)"
+          test ! -e "$gate/policy-wasm/src"
+          test -f "$gate/.github/actions/actionlint-policy/action.yml"
+          test -f "$gate/languages/actionlint/run.sh"
+          test -f "$gate/languages/tools/install.sh"
+          test -f "$gate/languages/tools/pins.json"
+          node "$gate/policy-wasm/run.mjs" "$gate/policy-wasm/module.json" concurrency "$GITHUB_WORKSPACE"
+      - name: Verify real Renovate recheck CLI orchestration
+        run: node --test scripts/renovate-quarantine-recheck.integration.test.mjs
+      - name: Check baseline Git transport
+        run: node --test .github/actions/cargo-release-quarantine/fetch_baseline.test.mjs
+
+      - name: Resolve the checked-out PR merge parent without Git credentials
+        id: baseline
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A PR event's base SHA can lag behind the checked-out merge commit.
+          # Use its actual first parent, already present at fetch-depth 2.
+          read -r -a parents <<< "$(git show -s --format=%P HEAD)"
+          (( ${#parents[@]} == 2 )) || { echo 'Expected a two-parent PR merge commit' >&2; exit 1; }
+          git cat-file -e "${parents[0]}^{commit}"
+          printf 'sha=%s\n' "${parents[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate the real sparse provider checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          gate="$RUNNER_TEMP/sparse-quarantine"
+          git clone --shared --no-checkout "$GITHUB_WORKSPACE" "$gate"
+          awk '$0 == "          sparse-checkout: |" { reading=1; next } reading && /^            / { sub(/^            /, ""); print; next } reading { exit }' .github/workflows/cargo-release-quarantine.yml |
+            git -C "$gate" sparse-checkout set --no-cone --stdin
+          git -C "$gate" checkout --detach "$(git rev-parse HEAD)"
+          test ! -e "$gate/policy-wasm/src"
+          node "$gate/policy-wasm/quarantine.mjs" "$gate/policy-wasm/module.json" HEAD 72 .quarantine-smoke/not-present.lock
+
+      - name: Create synthetic introduced crates.io entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .quarantine-smoke
+          cat > .quarantine-smoke/Cargo.lock <<'LOCK'
+          version = 4
+
+          [[package]]
+          name = "serde"
+          version = "1.0.228"
+          source = "registry+https://github.com/rust-lang/crates.io-index"
+          checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
+          LOCK
+
+      - name: Workflow-only update with no Cargo.lock passes immediately
+        id: no-lockfile
+        uses: ./.github/actions/cargo-release-quarantine
+        with:
+          base-ref: ${{ steps.baseline.outputs.sha || github.sha }}
+          hours: "1000000"
+          lockfile: .quarantine-smoke/not-present.lock
+
+      - name: Assert missing lockfile is not quarantined
+        if: ${{ steps.no-lockfile.outputs.eligible != 'true' }}
+        shell: bash
+        run: exit 1
+
+      - name: Remove a tracked baseline file to simulate lockfile deletion
+        shell: bash
+        run: rm README.md
+
+      - name: Reject removal of a baseline lockfile
+        id: removed-lockfile
+        continue-on-error: true
+        uses: ./.github/actions/cargo-release-quarantine
+        with:
+          base-ref: ${{ steps.baseline.outputs.sha || github.sha }}
+          hours: "0"
+          lockfile: README.md
+
+      - name: Assert lockfile removal was rejected
+        if: ${{ steps.removed-lockfile.outcome != 'failure' }}
+        shell: bash
+        run: exit 1
+
+      - name: Restore tracked file
+        if: always()
+        shell: bash
+        run: git restore -- README.md
+
+      - name: Old release passes a zero-hour quarantine
+        id: eligible
+        uses: ./.github/actions/cargo-release-quarantine
+        with:
+          base-ref: ${{ steps.baseline.outputs.sha || github.sha }}
+          hours: "0"
+          lockfile: .quarantine-smoke/Cargo.lock
+
+      - name: Assert eligible output
+        if: ${{ steps.eligible.outputs.eligible != 'true' }}
+        shell: bash
+        run: exit 1
+
+      - name: Soft probe reports blocked without failing
+        id: soft-blocked
+        uses: ./.github/actions/cargo-release-quarantine
+        with:
+          base-ref: ${{ steps.baseline.outputs.sha || github.sha }}
+          hours: "1000000"
+          lockfile: .quarantine-smoke/Cargo.lock
+          fail-on-blocked: "false"
+
+      - name: Assert soft-probe output
+        if: ${{ steps.soft-blocked.outputs.eligible != 'false' }}
+        shell: bash
+        run: exit 1
+
+      - name: Hard quarantine fails
+        id: hard-blocked
+        continue-on-error: true
+        uses: ./.github/actions/cargo-release-quarantine
+        with:
+          base-ref: ${{ steps.baseline.outputs.sha || github.sha }}
+          hours: "1000000"
+          lockfile: .quarantine-smoke/Cargo.lock
+
+      - name: Assert hard quarantine failed
+        if: ${{ steps.hard-blocked.outcome != 'failure' }}
+        shell: bash
+        run: exit 1
+
+      - name: Finalize mandatory sccache
+        if: always()
+        uses: ./.github/actions/finalize-sccache
+
+  portable-runtime:
+    if: ${{ needs.selection.outputs.portable-policy == 'true' }}
+    needs: selection
+    name: Portable CI policy (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate the same policy binary on each platform
+        shell: bash
+        run: |
+          node --test policy-wasm/workspace.test.mjs
+          bash scripts/test-policy-wasm.sh policy-wasm/module.json
+
+  renovate-validator:
+    if: ${{ needs.selection.outputs.renovate-policy-check == 'true' }}
+    needs: selection
+    uses: ./.github/workflows/renovate-config.yml
+
+  dependency-quality:
+    if: ${{ needs.selection.outputs.rust-dependency-quality-smoke == 'true' }}
+    needs: selection
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start scan of fixture with intentionally unused path dependency
+        id: start
+        uses: ./.github/actions/rust-dependency-quality
+        with:
+          mode: start
+          working-directories: '[".github/actions/rust-dependency-quality/fixtures/example","smoke-cache",".github/actions/rust-dependency-quality/fixtures/example"]'
+      - name: Validate report generator while scan runs
+        run: node --test .github/actions/rust-dependency-quality/*.test.mjs
+      - name: Collect dependency report (intentional conflict)
+        id: scan
+        continue-on-error: true
+        uses: ./.github/actions/rust-dependency-quality
+        with:
+          mode: finish
+          scan-state: ${{ steps.start.outputs.scan-state }}
+      - name: Assert real scanner execution and successful artifact upload
+        shell: bash
+        env:
+          REPORT_ARTIFACT_ID: ${{ steps.scan.outputs.artifact-id }}
+          REPORT_ROOT: ${{ steps.scan.outputs.report-root }}
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
+        run: |
+          # The scanner and assertion share a runner. Read the exact local
+          # report rather than racing the artifact service's list operation.
+          node - "$REPORT_ROOT" <<'JS'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          assert.match(process.env.REPORT_ARTIFACT_ID ?? '', /^[1-9][0-9]*$/, 'Public report upload did not return an artifact ID');
+          const root = process.argv[2];
+          const index = JSON.parse(fs.readFileSync(root + '/index.json', 'utf8'));
+          assert.deepEqual(index.map(entry => entry.directory), ['.github/actions/rust-dependency-quality/fixtures/example', 'smoke-cache']);
+          const result = JSON.parse(fs.readFileSync(root + '/' + index[0].report + '/results.json', 'utf8'));
+          const second = JSON.parse(fs.readFileSync(root + '/' + index[1].report + '/results.json', 'utf8'));
+          assert.equal(second.directory, 'smoke-cache');
+          assert(second.installed && second.anointInstalled && second.present, 'Second workspace was not scanned');
+          assert(!second.audit.failed && !second.unused.failed && !second.anoint.failed, 'Second workspace scanner unavailable');
+          assert(result.installed && result.anointInstalled && result.present, 'Scanners were not installed or fixture missing');
+          assert(!result.audit.failed && !result.unused.failed && !result.anoint.failed, 'Scanner unavailable');
+          assert.equal(result.auditExitCode, 0);
+          assert.equal(result.unusedExitCode, 1);
+          assert.deepEqual(result.unused.findings.map(f => f.dependency), ['local_helper']);
+          assert.equal(process.env.SCAN_OUTCOME, 'failure', 'Conflict must fail the mandatory gate');
+          assert.equal(result.anointExitCode, 1);
+          assert(result.anoint.findings.some(f => f.kind === 'CapabilityOverlap' && f.current === 'wreq+reqwest'), 'Expected HTTP provider overlap');
+          JS
+
+  build-test-archive:
+    if: ${{ needs.selection.outputs.rust-test-impact-smoke == 'true' }}
+    needs: selection
+    # Each workspace executes exactly once. Exercise normal and continuous
+    # profiling, nested workspaces, explicit Nextest filters, and doctests.
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      test-phase: archive
+      test-artifact-group: provider-smoke
+      test-shard-count: 2
+      prepare-command: cargo fmt --manifest-path policy-wasm/Cargo.toml --all -- --check
+      strict-suites: |
+        [{"name":"smoke","directory":"smoke-cache","dependency-quality":false}]
+      test-suites: |
+        [
+          {"name":"policy","directory":"policy-wasm","continuous":true},
+          {"name":"smoke","directory":"smoke-cache","nextest":["-E","test(smoke_value_is_stable)"],"doctests":["--locked"]}
+        ]
+      sccache-cache-scope: rust-test-impact-unified
+
+  execute-test-shards:
+    needs: [selection, build-test-archive]
+    if: ${{ needs.selection.outputs.rust-test-impact-smoke == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      test-phase: shard
+      test-artifact-group: provider-smoke
+      test-shard-index: ${{ matrix.shard }}
+      sccache-cache-scope: rust-test-impact-unified
+
+  shared-provider-end-to-end:
+    needs: [selection, build-test-archive, execute-test-shards]
+    if: ${{ always() && !cancelled() && needs.selection.outputs.rust-test-impact-smoke == 'true' }}
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      test-phase: merge
+      test-artifact-group: provider-smoke
+      test-dependencies-succeeded: ${{ needs.build-test-archive.result == 'success' && needs.execute-test-shards.result == 'success' }}
+      sccache-cache-scope: rust-test-impact-unified
+
+  verify-reports:
+    if: ${{ (always() && !cancelled()) && needs.selection.outputs.rust-test-impact-smoke == 'true' }}
+    name: Validate unified test, shadow and LLVM reports
+    needs: [selection, shared-provider-end-to-end]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Download coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: rust-coverage-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/coverage
+      - name: Download shadow comparisons
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: rust-test-impact-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/impact
+      - name: Require actual successful reports for both scopes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for scope in policy smoke; do
+            test -s "$RUNNER_TEMP/coverage/$scope/html/index.html"
+            test -s "$RUNNER_TEMP/coverage/$scope/lcov.info"
+            test -s "$RUNNER_TEMP/coverage/$scope/coverage.json"
+            test -s "$RUNNER_TEMP/impact/$scope/comparison.json"
+          done
+          node - "$RUNNER_TEMP" <<'JS2'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const root = process.argv[2];
+          for (const scope of ['policy', 'smoke']) {
+            const coverage = root + '/coverage/' + scope + '/';
+            assert.equal(JSON.parse(fs.readFileSync(coverage + 'status.json', 'utf8')).status, 'success');
+            const report = JSON.parse(fs.readFileSync(coverage + 'coverage.json', 'utf8'));
+            const lines = report.data?.[0]?.totals?.lines;
+            assert(lines && lines.count > 0 && lines.covered > 0, 'Expected measured source lines for ' + scope);
+            const comparison = JSON.parse(fs.readFileSync(root + '/impact/' + scope + '/comparison.json', 'utf8'));
+            assert.equal(comparison.failed, 0);
+            assert(comparison.total > 0, 'Expected executed tests for ' + scope);
+            if (scope === 'smoke') assert.equal(comparison.total, 1);
+            console.log(scope + ': ' + comparison.total + ' tests; ' + lines.covered + '/' + lines.count + ' lines covered');
+          }
+          JS2
+
+  isolated-daemon:
+    if: ${{ needs.selection.outputs.sccache-smoke == 'true' }}
+    needs: selection
+    # Regression for Rust integration suites that start/stop their own sccache.
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      isolate-public-sccache-server: true
+      uv-version: "0.13.9"
+      node-version: "26.13.1"
+      # Repeated explicit/default component requests must not race in rustup.
+      rust-components: "clippy rustfmt clippy"
+      command: |
+        # A nested checkout inside the caller must never appear as untracked
+        # packaging input (cargo package rejects dirty source trees).
+        test -z "$(git ls-files --others --exclude-standard -- .ci-workflows)"
+        git check-ignore -q .ci-workflows/README.md
+        test -S "$SCCACHE_SERVER_UDS"
+        [[ "$(uv --version)" == "uv 0.13.9"* ]]
+        test "$(node --version)" = v26.13.1
+        node -e 'let disposed=false; { using resource = { [Symbol.dispose]() { disposed=true; } }; } if (!disposed) throw Error("resource not disposed")'
+        cargo test --locked --offline --manifest-path smoke-cache/Cargo.toml
+        sccache --show-stats >/dev/null
+        test -S "$SCCACHE_SERVER_UDS"
+
+  release-tier-skipped:
+    if: ${{ needs.selection.outputs.sccache-smoke == 'true' }}
+    needs: selection
+    # This test itself is scheduled on PR/main, not on a release tag.
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      validation-tier: release
+      rust-toolchain: "1.99.1"
+      command: cargo +1.99.1 check --manifest-path smoke-cache/Cargo.toml
+
+  prime:
+    if: ${{ needs.selection.outputs.sccache-smoke == 'true' }}
+    needs: selection
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      command: >-
+        cargo test --release --locked --offline --manifest-path smoke-cache/Cargo.toml
+      sccache-cache-scope: smoke-release
+      rustflags: "auto"
+      runner: ${{ matrix.runner }}
+
+  restore:
+    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') && needs.selection.outputs.sccache-smoke == 'true' }}
+    needs: [selection, prime]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      command: |
+        cargo test --release --locked --offline --manifest-path smoke-cache/Cargo.toml
+        rust_hits="$(sccache --show-stats --stats-format json | jq -r '.stats.cache_hits.counts.Rust // 0')"
+        if (( rust_hits < 1 )); then
+          echo "expected restored compiler cache to produce at least one Rust hit" >&2
+          exit 1
+        fi
+      sccache-cache-scope: smoke-release
+      rustflags: "auto"
+      runner: ${{ matrix.runner }}
+
+  cross-container:
+    if: ${{ needs.selection.outputs.sccache-smoke == 'true' }}
+    needs: selection
+    uses: ./.github/workflows/rust-sccache.yml
+    with:
+      rustflags: "-D warnings"
+      cache-execution: cross
+      sccache-cache-scope: smoke-cross-aarch64
+      command: |
+        cross_binary=$(bash languages/tools/install.sh cross "$RUNNER_TEMP/cross")
+        export PATH="$(dirname "$cross_binary"):$PATH"
+        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge
+        cd smoke-cache
+        CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-a" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
+        CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-b" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
+        jq -es 'map(.stats.cache_hits.counts.Rust // 0) | add > 0' "$CODEANDSOLDER_CROSS_CACHE_CONTROL"/stats.*.json
+
+  source-quality:
+    if: ${{ needs.selection.outputs.source-quality-smoke == 'true' }}
+    needs: selection
+    uses: ./.github/workflows/source-quality.yml
+    with:
+      shell-format: false
+      python-quality: false
+
+  zipp-runtime:
+    if: ${{ needs.selection.outputs.zipp-python == 'true' }}
+    needs: selection
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/zipp-python
+        id: zipp
+      - name: Validate runtime and host contracts
+        run: node --test zipp-python/run.test.mjs
+
+  terminal:
+    name: Provider CI
+    needs: [selection, strict-rust, clone-gate, cargo-release-age, validate, portable-runtime, renovate-validator, dependency-quality, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, isolated-daemon, release-tier-skipped, prime, restore, cross-container, source-quality, zipp-runtime]
+    if: ${{ always() }}
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      needs-json: ${{ toJSON(needs) }}
+      expected-results: |
+        [
+          ["selection","success"],
+          ["strict-rust","success"],
+          ["clone-gate","${{ ((needs.selection.outputs.clone-regression-smoke == 'false') || !(github.event_name != 'workflow_dispatch')) && 'skipped' || 'success' }}"],
+          ["cargo-release-age","${{ ((needs.selection.outputs.portable-policy == 'false') || !(github.event_name == 'pull_request')) && 'skipped' || 'success' }}"],
+          ["validate","${{ (needs.selection.outputs.portable-policy == 'false') && 'skipped' || 'success' }}"],
+          ["portable-runtime","${{ (needs.selection.outputs.portable-policy == 'false') && 'skipped' || 'success' }}"],
+          ["renovate-validator","${{ (needs.selection.outputs.renovate-policy-check == 'false') && 'skipped' || 'success' }}"],
+          ["dependency-quality","${{ (needs.selection.outputs.rust-dependency-quality-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["build-test-archive","${{ (needs.selection.outputs.rust-test-impact-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["execute-test-shards","${{ (needs.selection.outputs.rust-test-impact-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["shared-provider-end-to-end","${{ (needs.selection.outputs.rust-test-impact-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["verify-reports","${{ (needs.selection.outputs.rust-test-impact-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["isolated-daemon","${{ (needs.selection.outputs.sccache-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["release-tier-skipped","skipped"],
+          ["prime","${{ (needs.selection.outputs.sccache-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["restore","${{ ((needs.selection.outputs.sccache-smoke == 'false') || !(github.event_name != 'pull_request' && github.event_name != 'merge_group')) && 'skipped' || 'success' }}"],
+          ["cross-container","${{ (needs.selection.outputs.sccache-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["source-quality","${{ (needs.selection.outputs.source-quality-smoke == 'false') && 'skipped' || 'success' }}"],
+          ["zipp-runtime","${{ (needs.selection.outputs.zipp-python == 'false') && 'skipped' || 'success' }}"]
+        ]

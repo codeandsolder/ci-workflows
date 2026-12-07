@@ -4,7 +4,6 @@
     ".github/actions/clone-regression/**",
     ".github/scripts/run-clone-regression.sh",
     ".github/scripts/test-clone-regression.sh",
-    ".github/workflows/clone-regression-smoke.yml",
     ".github/workflows/clone-regression.yml",
     "policy-wasm/**"
   ],
@@ -21,7 +20,6 @@
     ".github/actions/rust-strict-suites/**",
     ".github/actions/setup-sccache/**",
     ".github/workflows/cargo-release-quarantine.yml",
-    ".github/workflows/portable-policy.yml",
     ".github/workflows/rust-release-review*.yml",
     ".github/workflows/workflow-concurrency.yml",
     "languages/actionlint/**",
@@ -72,12 +70,10 @@
     "renovate-native-automerge.json",
     "scripts/native-renovate-automerge*.mjs",
     "scripts/check-renovate-policy.cjs",
-    ".github/workflows/renovate-policy-check.yml",
     ".github/workflows/renovate-config.yml"
   ],
   "rust-dependency-quality-smoke": [
-    ".github/actions/rust-dependency-quality/**",
-    ".github/workflows/rust-dependency-quality-smoke.yml"
+    ".github/actions/rust-dependency-quality/**"
   ],
   "rust-test-impact-smoke": [
     ".github/actions/cargo-release-quarantine/**",
@@ -92,7 +88,6 @@
     ".github/actions/setup-sccache/**",
     ".github/actions/workflow-concurrency-policy/**",
     ".github/workflows/rust-sccache.yml",
-    ".github/workflows/rust-test-impact-smoke.yml",
     "languages/tools/**",
     "policy-wasm/**",
     "rust-toolchain.toml",
@@ -114,7 +109,6 @@
     ".github/scripts/test-cross-cache-stats.cjs",
     ".github/scripts/test-public-cache-key.cjs",
     ".github/workflows/rust-sccache.yml",
-    ".github/workflows/sccache-smoke.yml",
     "languages/tools/**",
     "policy-wasm/**",
     "rust-toolchain.toml",
@@ -148,7 +142,6 @@
   ],
   "zipp-python": [
     "zipp-python/**",
-    ".github/actions/zipp-python/**",
-    ".github/workflows/zipp-python.yml"
+    ".github/actions/zipp-python/**"
   ]
 }

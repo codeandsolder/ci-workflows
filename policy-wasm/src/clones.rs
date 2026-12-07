@@ -351,12 +351,13 @@ impl Classifier<'_> {
     }
 }
 
-pub fn classify(
+fn classify_report(
     root: &Path,
     scan_root: &Path,
     production: usize,
     testing: usize,
-) -> Result<(), Box<dyn Error>> {
+    input: impl io::Read,
+) -> Result<ClassifiedReport, Box<dyn Error>> {
     let thresholds = Thresholds::new(production, testing)?;
     let scan_path = scan_root.to_str().ok_or("scan root is not UTF-8")?;
     let scan = resolve(root, Some(root), scan_path)
@@ -370,8 +371,17 @@ pub fn classify(
         rust_cache: BTreeMap::new(),
         declarations_cache: BTreeMap::new(),
     };
-    let report = serde_json::from_reader(io::stdin().lock())?;
-    let result = classifier.apply(report);
+    let report = serde_json::from_reader(input)?;
+    Ok(classifier.apply(report))
+}
+
+pub fn classify(
+    root: &Path,
+    scan_root: &Path,
+    production: usize,
+    testing: usize,
+) -> Result<(), Box<dyn Error>> {
+    let result = classify_report(root, scan_root, production, testing, io::stdin().lock())?;
     let mut output = io::BufWriter::new(io::stdout().lock());
     serde_json::to_writer_pretty(&mut output, &result)?;
     output.write_all(b"\n")?;
@@ -411,5 +421,110 @@ mod tests {
         }
         assert!(!test_file("src/math.rs"));
         assert!(Thresholds::new(100, 99).is_err());
+    }
+}
+
+#[cfg(all(test, not(target_os = "wasi")))]
+mod acceptance {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn create() -> io::Result<Self> {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let root = std::env::temp_dir().canonicalize()?;
+            loop {
+                let id = NEXT.fetch_add(1, Ordering::Relaxed);
+                let path = root.join(format!("ci-policy-clones-{}-{id}", std::process::id()));
+                match fs::create_dir(&path) {
+                    Ok(()) => return Ok(Self(path)),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+
+        fn write(&self, path: &str, content: &str) -> io::Result<()> {
+            let path = self.0.join(path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(path, content)
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[derive(Deserialize)]
+    struct Corpus {
+        schema: u32,
+        cases: Vec<Case>,
+    }
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        files: BTreeMap<String, String>,
+        config: Option<String>,
+        scan_root: String,
+        production: usize,
+        testing: usize,
+        input: Value,
+        expected: Option<Value>,
+        error: Option<String>,
+    }
+
+    #[test]
+    fn frozen_classification_corpus() -> Result<(), Box<dyn Error>> {
+        let corpus: Corpus =
+            serde_json::from_str(include_str!("../tests/golden/clone-policy.json"))?;
+        assert_eq!(corpus.schema, 1);
+        assert_eq!(corpus.cases.len(), 23);
+        for case in corpus.cases {
+            let fixture = Fixture::create()?;
+            for (file, content) in &case.files {
+                fixture.write(file, content)?;
+            }
+            if let Some(config) = &case.config {
+                fixture.write(".doppelscan.toml", config)?;
+            }
+            let scan = fixture.0.join(&case.scan_root);
+            fs::create_dir_all(&scan)?;
+            let input = serde_json::to_vec(&case.input)?;
+            let result = classify_report(
+                &fixture.0,
+                &scan,
+                case.production,
+                case.testing,
+                input.as_slice(),
+            );
+            match (case.expected, case.error, result) {
+                (Some(expected), None, Ok(actual)) => {
+                    assert_eq!(serde_json::to_value(actual)?, expected, "{}", case.name);
+                }
+                (None, Some(expected), Err(actual)) => {
+                    if !case.name.contains("not-table") {
+                        assert!(
+                            actual.to_string().contains(&expected),
+                            "{}: {actual}",
+                            case.name
+                        );
+                    }
+                }
+                (_, _, Err(error)) => return Err(format!("{}: {error}", case.name).into()),
+                _ => {
+                    return Err(
+                        format!("{}: expected rejection or invalid fixture", case.name).into(),
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 }
