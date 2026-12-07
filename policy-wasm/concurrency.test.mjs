@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures/concurrency.json', import.meta.url), 'utf8'));
-const runner = fileURLToPath(new URL('./run.mjs', import.meta.url));
+const runner = fileURLToPath(new URL('./run.sh', import.meta.url));
 const modulePath = process.argv[2] ?? fileURLToPath(new URL('./module.json', import.meta.url));
 
 function normalized(errors) {
@@ -28,7 +28,7 @@ test('representative concurrency success and rejection cross the WASI boundary',
         assert.match(filename, /^[A-Za-z0-9._-]+\.ya?ml$/);
         writeFileSync(join(dir, filename), body, 'utf8');
       }
-      const result = spawnSync(process.execPath, [runner, modulePath, 'concurrency', root], {
+      const result = spawnSync('bash', [runner, modulePath, 'concurrency', root], {
         encoding:'utf8', maxBuffer: 4 * 1024 * 1024,
       });
       assert.ifError(result.error);

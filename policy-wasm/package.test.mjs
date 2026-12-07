@@ -23,8 +23,8 @@ test('skip duplicate policy fixtures only for valid byte-identical compiler outp
   const verify = (bytes, compiler, expected) => {
     writeFileSync(module, bytes);
     writeFileSync(output, '');
-    const result = spawnSync(process.execPath, [
-      fileURLToPath(new URL('./package.mjs', import.meta.url)), 'verify', module, compiler,
+    const result = spawnSync('bash', [
+      fileURLToPath(new URL('./package.sh', import.meta.url)), 'verify', module, compiler,
     ], {encoding: 'utf8', env: {...process.env, GITHUB_OUTPUT: output}});
     if (expected === null) {
       assert.notEqual(result.status, 0, result.stdout + result.stderr);

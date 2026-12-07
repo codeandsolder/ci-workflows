@@ -26,7 +26,7 @@ runs:
         SECTION: ${{ inputs.section }}
         MAPPING_VARIABLE: ${{ inputs.mapping-variable }}
       run: |
-        node "$GITHUB_ACTION_PATH/../../../policy-wasm/run.mjs" \
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" \
           "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" \
           checklist-labels "$GITHUB_WORKSPACE" \
           "$TEMPLATE" "$WORKFLOW" "$SECTION" "$MAPPING_VARIABLE"

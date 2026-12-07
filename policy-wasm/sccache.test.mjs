@@ -18,9 +18,9 @@ assert.equal(golden.cases.filter(item => !item.expected.length).length, 13);
 assert.equal(golden.cases.filter(item => item.expected.length).length, 35);
 
 function run(root, strictRef, repository = "") {
-  const args = [path.join(provider, 'run.mjs'), module, 'sccache', root];
+  const args = [path.join(provider, 'run.sh'), module, 'sccache', root];
   args.push(strictRef ?? "", repository);
-  const result = spawnSync(process.execPath, args, {
+  const result = spawnSync('bash', args, {
     encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
   });
   if (result.error) throw result.error;

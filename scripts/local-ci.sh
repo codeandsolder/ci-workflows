@@ -141,10 +141,10 @@ strict_policy() {
     local strict_ref=$1 remote repository
     RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI="$(input ban-python-outside-ci)" \
         RUST_SKILLS2_PYTHON_CI_PATHS="$(input python-ci-paths)" bash "$gate/scripts/strict_python.sh"
-    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+    bash "$shared/policy-wasm/run.sh" "$shared/policy-wasm/module.json" concurrency "$root"
     remote=$(git remote get-url origin)
     repository=${remote%.git}; repository=${repository##*github.com/}; repository=${repository##*github.com:}
-    node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" sccache "$root" "$strict_ref" "$repository"
+    bash "$shared/policy-wasm/run.sh" "$shared/policy-wasm/module.json" sccache "$root" "$strict_ref" "$repository"
 }
 strict_job() {
     local strict_ref=$1 policy_ref dep_ref inline_ref directory args panics requested
@@ -450,7 +450,7 @@ local_ci_run_job() {
             resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"
             only_inputs runner
             require_input runner auto
-            node "$shared/policy-wasm/run.mjs" "$shared/policy-wasm/module.json" concurrency "$root"
+            bash "$shared/policy-wasm/run.sh" "$shared/policy-wasm/module.json" concurrency "$root"
             binary=$(quality_tool actionlint)
             bash "$shared/languages/actionlint/run.sh" "$root" "$binary" "$shared/languages/actionlint/actionlint.yaml"
             ;;

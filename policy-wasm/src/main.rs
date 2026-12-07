@@ -21,12 +21,7 @@ mod workflow_inputs;
 mod workspace;
 mod yaml;
 
-use std::{
-    env,
-    error::Error,
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{env, error::Error, path::Path, process::ExitCode};
 
 // JSON-input policies share the portable module but require no checkout
 // filesystem traversal or additional native arguments.
@@ -136,7 +131,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     } else {
         String::new()
     };
-    let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
+    if args.next().is_some() {
+        return Err("unexpected workflow policy argument".into());
+    }
+    let paths = workspace::workflow_paths(root)?;
     let (problems, success, failure) = match policy.as_str() {
         "concurrency" => (
             concurrency::inspect(root, paths)?,
