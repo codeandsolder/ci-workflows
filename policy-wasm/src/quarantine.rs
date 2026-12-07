@@ -136,6 +136,159 @@ impl Age {
     }
 }
 
+// OSV's exact-version batch queries are authoritative for affectedness. An
+// exemption additionally requires a published fixed SemVer boundary and the
+// removal of every affected version of that crate from the candidate graph.
+#[derive(Deserialize)]
+struct SecurityInput {
+    workspaces: Vec<SecurityWorkspace>,
+    young: Vec<Package>,
+    matches: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    advisories: BTreeMap<String, OsvAdvisory>,
+}
+
+#[derive(Deserialize)]
+struct SecurityWorkspace {
+    before: Vec<Package>,
+    after: Vec<Package>,
+}
+
+#[derive(Deserialize)]
+struct OsvAdvisory {
+    id: String,
+    withdrawn: Option<String>,
+    affected: Vec<OsvAffected>,
+}
+
+#[derive(Deserialize)]
+struct OsvAffected {
+    package: OsvPackage,
+    ranges: Vec<OsvRange>,
+    database_specific: Option<OsvDatabase>,
+}
+
+#[derive(Deserialize)]
+struct OsvPackage {
+    name: String,
+    ecosystem: String,
+}
+
+#[derive(Deserialize)]
+struct OsvDatabase {
+    informational: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OsvRange {
+    #[serde(rename = "type")]
+    kind: String,
+    events: Vec<OsvEvent>,
+}
+
+#[derive(Deserialize)]
+struct OsvEvent {
+    fixed: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct Exemption {
+    package: Package,
+    advisories: BTreeSet<String>,
+}
+
+impl SecurityInput {
+    fn ids(&self, pkg: &Package) -> Option<&[String]> {
+        self.matches
+            .get(&pkg.name)?
+            .get(&pkg.version)
+            .map(Vec::as_slice)
+    }
+
+    fn affected(&self, pkg: &Package, id: &str) -> Option<&OsvAffected> {
+        let advisory = self.advisories.get(id)?;
+        if advisory.id != id || advisory.withdrawn.is_some() {
+            return None;
+        }
+        advisory.affected.iter().find(|affected| {
+            affected.package.name == pkg.name && affected.package.ecosystem == "crates.io"
+        })
+    }
+
+    fn exemptions(&self) -> Vec<Exemption> {
+        self.young
+            .iter()
+            .filter_map(|pkg| {
+                // Missing/malformed results never authorize an exemption. Require
+                // the candidate to have no unresolved security findings of its own.
+                let new = semver::Version::parse(&pkg.version).ok()?;
+                for id in self.ids(pkg)? {
+                    let affected = self.affected(pkg, id)?;
+                    affected
+                        .database_specific
+                        .as_ref()?
+                        .informational
+                        .as_ref()?;
+                }
+                let mut fixed = BTreeSet::new();
+                // Each independently resolved lockfile owns its own version
+                // transition. A separate workspace still awaiting remediation
+                // must not delay a verified fix in this one.
+                for workspace in self.workspaces.iter().filter(|workspace| {
+                    workspace.after.contains(pkg) && !workspace.before.contains(pkg)
+                }) {
+                    for old in workspace.before.iter().filter(|old| {
+                        old.name == pkg.name
+                            && old.source == pkg.source
+                            && !workspace.after.contains(old)
+                    }) {
+                        let old_version = semver::Version::parse(&old.version).ok()?;
+                        for id in self.ids(old)? {
+                            let affected = self.affected(old, id)?;
+                            if affected
+                                .database_specific
+                                .as_ref()
+                                .and_then(|db| db.informational.as_ref())
+                                .is_some()
+                            {
+                                continue;
+                            }
+                            if workspace
+                                .after
+                                .iter()
+                                .filter(|other| other.name == pkg.name)
+                                .any(|other| self.ids(other).is_none_or(|ids| ids.contains(id)))
+                            {
+                                continue;
+                            }
+                            if affected
+                                .ranges
+                                .iter()
+                                .filter(|range| range.kind == "SEMVER")
+                                .flat_map(|range| &range.events)
+                                .filter_map(|event| event.fixed.as_ref())
+                                .filter_map(|version| semver::Version::parse(version).ok())
+                                .any(|boundary| old_version < boundary && boundary <= new)
+                            {
+                                fixed.insert(id.clone());
+                            }
+                        }
+                    }
+                }
+                (!fixed.is_empty()).then(|| Exemption {
+                    package: pkg.clone(),
+                    advisories: fixed,
+                })
+            })
+            .collect()
+    }
+}
+
+pub fn security() -> Result<(), Box<dyn std::error::Error>> {
+    let input: SecurityInput = serde_json::from_reader(std::io::stdin().lock())?;
+    serde_json::to_writer(std::io::stdout().lock(), &input.exemptions())?;
+    Ok(())
+}
+
 pub fn diff() -> Result<(), Box<dyn std::error::Error>> {
     let input: Diff = serde_json::from_reader(std::io::stdin().lock())?;
     serde_json::to_writer(std::io::stdout().lock(), &input.introduced()?)?;

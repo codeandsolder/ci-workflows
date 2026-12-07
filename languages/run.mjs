@@ -50,7 +50,11 @@ switch (module) {
   case 'shfmt': {
     const files = verify(manifest.shell);
     const formatting = extra === '--format';
-    for (const path of files) execute(executable, formatting ? ['--diff', './' + path] : ['./' + path], { silent: !formatting });
+    for (const group of batch(files)) {
+      const args = group.map(path => './' + path);
+      if (formatting) args.unshift('--diff');
+      execute(executable, args, { silent: !formatting });
+    }
     break;
   }
   case 'javascript': {

@@ -11,13 +11,13 @@ if (!modulePath || !root || !(
   (policy === 'clones-annotation-diff' && options.length === 0) ||
   (policy === 'checklist-labels' && options.length === 4) ||
   (['cargo-affected-plan', 'cargo-affected-args'].includes(policy) && options.length === 0) ||
-  (['quarantine-diff', 'quarantine-age'].includes(policy) && options.length === 0) ||
+  (['quarantine-diff', 'quarantine-age', 'quarantine-security'].includes(policy) && options.length === 0) ||
   (['stable-release-parse', 'stable-release-plan'].includes(policy) && options.length === 0) ||
   (policy === 'runner-admission' && options.length === 0) ||
   (['ci-plan', 'ci-verify', 'ci-contract', 'toolchain'].includes(policy) && options.length === 0) ||
   (policy === 'renovate-recheck' && options.length === 0)
 )) {
-  throw new Error('usage: node run.mjs MODULE concurrency ROOT | sccache ROOT [STRICT_REF] [REPOSITORY] | clones ROOT SCAN_ROOT PROD_TOKENS TEST_TOKENS | clones-annotation-diff ROOT | quarantine-diff ROOT | quarantine-age ROOT | cargo-affected-plan ROOT | cargo-affected-args ROOT | checklist-labels ROOT TEMPLATE WORKFLOW HEADING VARIABLE | stable-release-parse ROOT | stable-release-plan ROOT | runner-admission ROOT | renovate-recheck ROOT | ci-plan ROOT | ci-verify ROOT | ci-contract ROOT | toolchain ROOT');
+  throw new Error('usage: node run.mjs MODULE concurrency ROOT | sccache ROOT [STRICT_REF] [REPOSITORY] | clones ROOT SCAN_ROOT PROD_TOKENS TEST_TOKENS | clones-annotation-diff ROOT | quarantine-diff ROOT | quarantine-age ROOT | quarantine-security ROOT | cargo-affected-plan ROOT | cargo-affected-args ROOT | checklist-labels ROOT TEMPLATE WORKFLOW HEADING VARIABLE | stable-release-parse ROOT | stable-release-plan ROOT | runner-admission ROOT | renovate-recheck ROOT | ci-plan ROOT | ci-verify ROOT | ci-contract ROOT | toolchain ROOT');
 }
 const host = workspace(root);
 const args = ['ci-policy', policy, '/workspace'];

@@ -67,7 +67,7 @@ jobs:
 YAML
 git -C "$repo" add .
 git -C "$repo" commit -qm bootstrap
-(cd "$repo"; bash "$provider/scripts/local-ci.sh" "$base" main "$1" "$provider" rust-sccache >"$tmp/bootstrap.log" 2>&1)
+(cd "$repo"; bash "$provider/scripts/local-ci.sh" "$base" main "$1" "$provider" --candidate-provider rust-sccache >"$tmp/bootstrap.log" 2>&1)
 rg -q 'alpha_works' "$tmp/bootstrap.log"
 rg -q 'beta_works' "$tmp/bootstrap.log"
 db=$(find "$repo/.git/ci-workflows-test-impact/baselines" -name '*.db' -type f)
@@ -77,7 +77,7 @@ printf 'pub const fn alpha() -> u32 { 40 + 2 }\n' >"$repo/src/alpha.rs"
 git -C "$repo" commit -qam 'change alpha'
 rm -rf -- "$tmp/target"
 mkdir "$tmp/target"
-(cd "$repo"; bash "$provider/scripts/local-ci.sh" "$base" main "$1" "$provider" rust-sccache >"$tmp/affected.log" 2>&1)
+(cd "$repo"; bash "$provider/scripts/local-ci.sh" "$base" main "$1" "$provider" --candidate-provider rust-sccache >"$tmp/affected.log" 2>&1)
 rg -q 'Executing affected-test selection against retained baseline' "$tmp/affected.log"
 rg -q '"selected":1' "$tmp/affected.log"
 rg -q '"skipped":1' "$tmp/affected.log"

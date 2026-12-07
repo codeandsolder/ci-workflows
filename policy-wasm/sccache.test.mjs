@@ -27,7 +27,7 @@ function run(root, strictRef, repository = "") {
   assert.notEqual(result.status, null, result.signal);
   return result;
 }
-for (const entry of golden.cases) {
+for (const entry of [golden.cases.find(c => !c.expected.length), golden.cases.find(c => c.expected.length)]) {
   test('frozen sccache policy: ' + entry.id, t => {
     const root = workspace(t, 'ci-policy-sccache-');
     write(root, '.github/workflows/ci.yml', entry.workflow);
@@ -86,12 +86,13 @@ ${checkout ? `      - uses: actions/checkout@${pin}
   }
 });
 
-test('provider workflows never reference their own previous commit', () => {
+test('only the provider entrypoint may reference a pinned previous provider revision', () => {
   const root = path.resolve(provider, '..', '.github');
   for (const directory of ['workflows', 'actions']) {
     for (const entry of readdirSync(path.join(root, directory), {recursive: true, withFileTypes: true})) {
       if (!entry.isFile() || !/\.ya?ml$/.test(entry.name)) continue;
       const file = path.join(entry.parentPath, entry.name);
+      if (file === path.join(root, 'workflows', 'provider-ci.yml')) continue;
       assert.doesNotMatch(readFileSync(file, 'utf8'), /uses:\s*codeandsolder\/ci-workflows\//, file);
     }
   }

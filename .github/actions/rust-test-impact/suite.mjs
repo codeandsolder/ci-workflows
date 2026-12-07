@@ -6,14 +6,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { extractTimings, prepareTimings, timingScopeKey } from './timings.mjs';
 import { archiveArgs, installArchivedCollector, mergeArgs, phaseContext, publishArchive, restoreAssets, shardArgs, shardDirectories } from './shards.mjs';
 
-// Immutable reviewed contribution pin. Migrate to upstream only after the
-// unified collector is merged and its exact revision passes quarantine.
-export const nextestVersion = "0.9.152";
-
-export const collector = {
-  repository: 'https://github.com/codeandsolder/cargo-affected.git',
-  revision: '18fedf22175d79aee4a57b71498f873a96e08f01',
-};
+const toolRecipe = fileURLToPath(new URL('../../../languages/tools/build.sh', import.meta.url));
+const toolInstaller = fileURLToPath(new URL('../../../languages/tools/install.sh', import.meta.url));
+const toolInfo = name => checkedOutput('bash', [toolRecipe, '--info', name]).split('\t');
+export const nextestVersion = toolInfo('cargo-nextest')[1].replace(/^cargo-nextest-/, '');
+const [collectorRepository, , collectorRevision] = toolInfo('cargo-affected');
+export const collector = { repository: collectorRepository, revision: collectorRevision };
 
 const reserved = new Set([
   '--manifest-path', '--target-dir', '--build-dir',
@@ -264,7 +262,7 @@ async function installCollector(localToolRoot) {
     return;
   }
   const toolRoot = localToolRoot ? join(localToolRoot, collector.revision) : join(process.env.RUNNER_TEMP, 'cargo-affected-install');
-  invoke(['install', '--locked', '--git', collector.repository, '--rev', collector.revision, '--root', toolRoot, 'cargo-affected']);
+  checkedOutput('bash', [toolInstaller, 'cargo-affected', join(toolRoot, 'bin')]);
   appendFileSync(process.env.GITHUB_PATH, join(toolRoot, 'bin') + '\n');
 }
 

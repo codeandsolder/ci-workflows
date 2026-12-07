@@ -42,7 +42,9 @@ test('ShellCheck ignores Zsh but checks tracked Bash including space paths', t =
 test('shfmt parses both shell dialects without writing and enforces format optionally', t => {
   const spec = fixture(t, { shell: ['scripts/a.sh', 'bin/a.zsh'] });
   assert.equal(run(spec, 'shfmt').status, 0);
-  assert.deepEqual(invocations(spec), [['./scripts/a.sh'], ['./bin/a.zsh']]);
+  assert.deepEqual(invocations(spec), [['./scripts/a.sh', './bin/a.zsh']]);
+  assert.equal(run(spec, 'shfmt', '--format').status, 0);
+  assert.deepEqual(invocations(spec)[1], ['--diff', './scripts/a.sh', './bin/a.zsh']);
 });
 
 test('JS correctness includes both JS and TS, not untracked files', t => {
@@ -68,6 +70,8 @@ test('No tracked source means no tool process', t => {
   const spec = fixture(t, { shell: [], javascript: [], typescript: [] });
   assert.equal(run(spec, 'shellcheck').status, 0);
   assert.equal(run(spec, 'javascript').status, 0);
+  assert.equal(run(spec, 'shfmt').status, 0);
+  assert.throws(() => invocations(spec), { code: 'ENOENT' });
 });
 
 test('ShellCheck sees the complete tracked source graph across previous batch boundaries', t => {
@@ -75,4 +79,15 @@ test('ShellCheck sees the complete tracked source graph across previous batch bo
   const spec = fixture(t, { shell });
   assert.equal(run(spec, 'shellcheck').status, 0);
   assert.deepEqual(invocations(spec), [['--severity=warning', '--', ...shell]]);
+});
+
+test('shfmt reports an earlier batch failure and still checks remaining paths', t => {
+  const shell = Array.from({ length: 81 }, (_, i) => `scripts/file ${i}.sh`);
+  const spec = fixture(t, { shell });
+  const toolSource = readFileSync(spec.tool, 'utf8');
+  writeFileSync(spec.tool, toolSource + "if (process.argv.includes('./scripts/file 0.sh')) process.exitCode = 7;\n");
+  assert.equal(run(spec, 'shfmt').status, 7);
+  const calls = invocations(spec);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.flat(), shell.map(path => './' + path));
 });

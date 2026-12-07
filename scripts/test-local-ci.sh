@@ -90,6 +90,7 @@ jobs:
       rust-components: "clippy rustfmt"
       dependency-directories: '["."]'
       command: test "\$SCCACHE_BIN" = "\$RUSTC_WRAPPER"; echo second-native-job-executed
+      changed-commands: '[{"name":"scope","paths":["README.md"],"command":"echo scoped-native-job-executed"}]'
   gate:
     if: \${{ always() }}
     needs: [rust, rust-second]
@@ -115,7 +116,7 @@ git -C "$repo" add .
 git -C "$repo" commit -qm candidate
 (
     cd "$repo"
-    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/context.json" source-quality quarantine rust-sccache merge-gate >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
+    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/context.json" source-quality quarantine rust-sccache merge-gate >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::native_reference'* ]]
@@ -124,6 +125,7 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'Timing: native test ignored '* ]]
     [[ $(<"$tmp/pass.log") == *'Generated '* ]]
     [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
+    [[ $(<"$tmp/pass.log") == *'scoped-native-job-executed'* ]]
     [[ $(<"$tmp/pass.log") == *'Merge gate: all 2 dependency results match'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: nested'* ]]
@@ -136,11 +138,32 @@ git -C "$repo" commit -qm candidate
     RUSTFLAGS="$(jq -er .rustflags "$tmp/context.json")" cargo test --locked --message-format=json --lib >"$tmp/focused.jsonl"
     jq -se 'any(.[]; .reason=="compiler-artifact" and .profile.test==true and .target.name=="local_ci_fixture" and .fresh==true)' < <(sed -n '/^{"reason":/p' "$tmp/focused.jsonl")
     test ! -e .rust-skills2-gate
-    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" strict-rust >"$tmp/missing.log" 2>&1; then
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider strict-rust >"$tmp/missing.log" 2>&1; then
         echo 'missing mandatory operation was accepted' >&2
         exit 1
     fi
     [[ $(<"$tmp/missing.log") == *'missing required CI operation: strict-rust'* ]]
+    # A scoped-only operation with unchanged inputs must succeed without
+    # executing its command; the same workflow is present in both commits.
+    cat >.github/workflows/unconventional.yaml <<YAML
+name: Path-scoped native operation
+on:
+  push:
+    branches: [main]
+jobs:
+  rust:
+    uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
+    with:
+      changed-commands: '[{"name":"scope","paths":["src"],"command":"exit 37"}]'
+YAML
+    git add .github/workflows/unconventional.yaml
+    git commit -qm scoped-workflow
+    scoped_base=$(git rev-parse HEAD)
+    printf 'unrelated\n' >>README.md
+    git add README.md
+    git commit -qm scoped-docs
+    bash "$provider/scripts/local-ci.sh" "$scoped_base" main "$skills_repo" "$provider" --candidate-provider rust-sccache >"$tmp/scoped-skip.log" 2>&1 || { cat "$tmp/scoped-skip.log"; exit 1; }
+    [[ $(<"$tmp/scoped-skip.log") == *'Path-scoped validation [scope]: unchanged contract'* ]]
     # Distinct native configurations cannot produce one focused context.
     cat >.github/workflows/unconventional.yaml <<YAML
 name: Conflicting native context
@@ -161,14 +184,14 @@ jobs:
 YAML
     git add .github/workflows/unconventional.yaml
     git commit -qm conflicting
-    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/conflict.json" rust-sccache >"$tmp/conflict.log" 2>&1; then
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/conflict.json" rust-sccache >"$tmp/conflict.log" 2>&1; then
         echo 'conflicting native contexts accepted' >&2
         exit 1
     fi
     [[ $(<"$tmp/conflict.log") == *'conflicting routine native build contexts'* ]]
     test ! -e "$tmp/conflict.json"
     printf 'dirty\n' >>README.md
-    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" >"$tmp/dirty.log" 2>&1; then
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider >"$tmp/dirty.log" 2>&1; then
         echo 'dirty checkout was accepted' >&2
         exit 1
     fi
@@ -190,7 +213,7 @@ jobs:
 YAML
     git add .github/workflows/unconventional.yaml
     git commit -qm dirty-job
-    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --native-context "$tmp/dirty-job.json" rust-sccache >"$tmp/dirty-job.log" 2>&1; then
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/dirty-job.json" rust-sccache >"$tmp/dirty-job.log" 2>&1; then
         echo 'job that produced an untracked artifact was accepted' >&2
         exit 1
     fi

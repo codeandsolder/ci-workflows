@@ -2,7 +2,6 @@
 # Integration test with real Git baselines, real doppelscan and generated Rust.
 set -Eeuo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-node "$script_dir/../../policy-wasm/clones.test.mjs" "$script_dir/../../policy-wasm/module.json"
 test_dir="$(mktemp -d)"
 trap 'rm -rf -- "$test_dir"' EXIT
 repo="$test_dir/repo"
@@ -71,13 +70,12 @@ base="$(git -C "$repo" rev-parse HEAD)"
 project="$repo"
 run_dir="$test_dir/run"
 pr_head=""
-archive="$test_dir/doppelscan.tar.gz"
 export GITHUB_STEP_SUMMARY="$test_dir/summary.md"
 
 check() {
   local case_name="$1" expected="$2" actual
   set +e
-  bash "$script_dir/run-clone-regression.sh" "$project" "$run_dir" "$base" "$pr_head" "$archive" > "$test_dir/$case_name.out" 2> "$test_dir/$case_name.err"
+  bash "$script_dir/run-clone-regression.sh" "$project" "$run_dir" "$base" "$pr_head" --candidate > "$test_dir/$case_name.out" 2> "$test_dir/$case_name.err"
   actual=$?
   set -e
   if [[ "$actual" -ne "$expected" ]]; then
@@ -340,20 +338,12 @@ check actual-pr-duplication-blocked 1
 # A different head means this is not the merge commit for the advertised
 # PR revision. Never accept the unrelated commit as a baseline.
 set +e
-bash "$script_dir/run-clone-regression.sh" "$project" "$run_dir" "$base" "$base" "$archive" \
+bash "$script_dir/run-clone-regression.sh" "$project" "$run_dir" "$base" "$base" --candidate \
   > "$test_dir/mismatched-head.out" 2> "$test_dir/mismatched-head.err"
 status=$?
 set -e
 [[ "$status" == 2 ]] || { echo "FAIL mismatched PR head: exit $status" >&2; exit 1; }
 [[ "$(<"$test_dir/mismatched-head.err")" == *"checked-out PR merge commit does not match event head"* ]]
 echo "PASS mismatched PR head rejected"
-
-# Reused archives are verified on every call, not merely when downloaded.
-printf 'invalid archive' > "$test_dir/bad.tar.gz"
-status=0
-bash "$script_dir/run-clone-regression.sh" "$project" "$run_dir" "$base" "$pr_head" "$test_dir/bad.tar.gz" \
-  > "$test_dir/bad-archive.out" 2> "$test_dir/bad-archive.err" || status=$?
-[[ "$status" == 2 && "$(<"$test_dir/bad-archive.err")" == *"archive SHA256 mismatch"* ]]
-echo "PASS corrupted reused archive rejected"
 
 echo "All clone-regression integration cases passed."

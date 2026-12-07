@@ -12,6 +12,9 @@ mod runner_admission;
 mod rust_tests;
 mod shell;
 mod stable_review;
+#[cfg(all(test, not(target_os = "wasi")))]
+#[path = "../tests/native/fixture.rs"]
+mod test_fixture;
 mod toolchain;
 mod workflow;
 mod workflow_inputs;
@@ -63,6 +66,10 @@ fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
         }
         "quarantine-diff" => {
             quarantine::diff()?;
+            return Ok(true);
+        }
+        "quarantine-security" => {
+            quarantine::security()?;
             return Ok(true);
         }
         "quarantine-age" => {

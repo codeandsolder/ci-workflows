@@ -15,7 +15,9 @@ try {
   fs.mkdirSync(path.join(tmp, 'bin'));
   fs.writeFileSync(path.join(tmp, 'bin', 'rustc'),
     '#!/bin/sh\nprintf "%s\\n" "$FAKE_RUSTC"\n', { mode: 0o755 });
-  const env = { ...process.env, PATH: path.join(tmp, 'bin') + ':' + process.env.PATH,
+  const fakeSccache = path.join(tmp, 'bin', 'sccache');
+  fs.writeFileSync(fakeSccache, '#!/bin/sh\necho sccache fixture\n', {mode: 0o755});
+  const env = { ...process.env, SCCACHE_PATH: fakeSccache, PATH: path.join(tmp, 'bin') + ':' + process.env.PATH,
     GITHUB_OUTPUT: path.join(tmp, 'out'), GITHUB_ENV: path.join(tmp, 'env'),
     RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64', ImageOS: 'ubuntu24', CACHE_SIZE_MIB: '6144',
     GITHUB_WORKFLOW: 'CI', GITHUB_JOB: 'rust', GITHUB_RUN_ID: '111', GITHUB_RUN_ATTEMPT: '1',
@@ -28,6 +30,10 @@ try {
       .map(line => line.split('=')));
   };
   const a = key(); assert.deepEqual(a, key());
+  fs.appendFileSync(fakeSccache, '# changed executable bytes\n');
+  assert.notEqual(a['restore-prefix'], key()['restore-prefix']);
+  fs.writeFileSync(fakeSccache, '#!/bin/sh\necho sccache fixture\n');
+  assert.deepEqual(a, key());
   fs.writeFileSync(path.join(tmp, 'bin', 'rustup'),
     '#!/bin/sh\nif [ "$1" = run ] && [ "$2" = stable ] && [ "$3" = rustc ]; then printf "%s\\n" "$FAKE_REQUESTED_RUSTC"; else exit 1; fi\n', { mode: 0o755 });
   env.FAKE_REQUESTED_RUSTC = 'requested-compiler';

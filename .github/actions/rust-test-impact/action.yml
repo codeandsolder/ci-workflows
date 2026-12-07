@@ -50,13 +50,17 @@ runs:
       run: node "$GITHUB_ACTION_PATH/suite.mjs" prepare
 
     - name: Install pinned Nextest
-      uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-      with:
-        tool: cargo-nextest@0.9.152
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        binary=$(bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" cargo-nextest "$RUNNER_TEMP/ci-nextest")
+        dirname "$binary" >> "$GITHUB_PATH"
 
     - name: Install pinned cargo-affected collector
       shell: bash
       env:
+        GH_TOKEN: ${{ github.token }}
         TEST_PHASE: ${{ inputs.phase }}
         TEST_ARTIFACT_GROUP: ${{ inputs.artifact-group }}
         TEST_SHARD_COUNT: ${{ inputs.shard-count }}

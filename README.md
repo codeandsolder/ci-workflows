@@ -49,7 +49,7 @@ runner, not to build the caller's Java project.
 Public callers use GitHub-hosted Ubuntu; private callers use the registered
 `local-ci` Linux x64 pool, consistently with the existing Rust workflow.
 The shared source detector has independent Node regression tests, and
-[`source-quality-smoke.yml`](.github/workflows/source-quality-smoke.yml)
+[`provider-ci.yml`](.github/workflows/provider-ci.yml)
 executes the actual reusable analyzer on the provider's clean Java fixture.
 
 For additional languages, add an isolated quality module and corresponding
@@ -107,6 +107,29 @@ after preparation to validate the actual prepared source. Prefer structured
 Optional `command` is additional non-overlapping validation **after** strict
 scopes and authoritative tests; move test prerequisites to `prepare-command`.
 Do not repeat a Cargo check already covered by an identical Clippy scope.
+
+Use `changed-commands` for additional expensive checks whose inputs and
+checked-in outputs form discrete Git contracts. The input is a JSON array of
+named operations, each with a unique `name`, `command`, and `paths` array of
+literal repository-relative files or directories (not globs). List all source,
+generator, toolchain, manifest and generated-output
+paths affecting the check; workflow changes always qualify. Ordinary `command`,
+strict scopes and authoritative tests are never skipped by this operation.
+
+The hosted and local adapters execute the same tree-comparison implementation.
+Branch pushes use the immutable before commit; PRs use the first parent of the
+actual tested merge commit; merge groups use their immutable base. Explicit
+manual, scheduled and release qualification, or unavailable history, runs the
+check. Shallow hosted checkouts fetch the exact baseline when available. The
+local adapter requires its planner-provided immutable base and candidate. A
+command failure propagates normally, and no unknown comparison waives work.
+
+Example:
+
+```yaml
+changed-commands: |
+  [{"name":"schema","paths":["schema","scripts/generate-schema.sh","rust-toolchain.toml"],"command":"scripts/generate-schema.sh --check"}]
+```
 Advisory dependency reporting starts after mandatory preflight and overlaps
 strict compilation, authoritative tests, and custom validation on the same
 runner. Only remaining scanner time can extend successful CI; failed or
@@ -147,7 +170,7 @@ Call the composite **after** an existing successful strict Rust gate in the
 same job, using the same checkout and toolchain. No extra runner or source
 build is necessary. Use the JSON array `working-directories` for all distinct workspaces, and avoid
 running the scanner again for each feature/target configuration. The provider's
-`rust-dependency-quality-smoke.yml` validates all three scanners against an
+`provider-ci.yml` validates all three scanners against an
 intentionally unused path dependency and overlapping HTTP provider fixtures.
 For legacy Rust jobs without strict suites, set `dependency-directories` on
 one native Linux `rust-sccache.yml` job. If no suitable Rust job exists, call
@@ -219,7 +242,7 @@ do not require PR supersession. Test fixtures and the provider's own hosted
 check are the frozen, independently derived 56-case WASI fixtures in
 [policy-wasm/concurrency.test.mjs](policy-wasm/concurrency.test.mjs) and
 [policy-wasm/fixtures/concurrency.json](policy-wasm/fixtures/concurrency.json),
-with a standalone gate at .github/workflows/provider-checks.yml.
+with a standalone gate at .github/workflows/provider-ci.yml.
 No Python runtime is required for workflow cancellation tests.
 
 A workflow whose every invocation recomputes a *global snapshot* (for
@@ -443,13 +466,12 @@ jobs:
 
 The root config is the only file expected by this contract. Keep the normal product build, lint, test, cross-platform and release gates for PRs that change source, Cargo manifests/lockfiles, CI workflows or release configuration. For workflows without required check names, `pull_request.paths-ignore: [renovate.json]` can avoid launching an expensive product matrix on an exclusively config-only PR; any other modified file still causes it to run. If a required GitHub check would be skipped and left pending, use a job-level detection/skip strategy instead of filtering away that required workflow. Never use an empty JSON syntax check as a substitute for the actual Renovate validator.
 
-The provider's own [`sccache-smoke.yml`](.github/workflows/sccache-smoke.yml) runs its full Linux/ARM/macOS/Windows matrix only when shared sccache implementation, smoke fixtures, or the smoke workflow itself change; manual dispatch remains available. Renovate preset edits run the dedicated policy-invariants and upstream validator checks, without exercising unrelated cache platforms.
+The provider uses the same shared CI as downstream consumers, pinned to one immutable first-parent main revision at least seven elapsed days old. Its candidate-specific integration checks share one Linux runner; genuine cross-container, artifact sharding, and cross-run cache tests are selected only for their implementation contracts. No automatic macOS, Windows, or ARM runner matrix.
 
 
 ## Rust sccache policy
 
-Provider-owned workflows execute cache actions from their own exact checkout
-instead of pinning their previous commit. The WASI policy permits those local
+Routine provider validation calls the quarantined shared workflow revision. Candidate-specific integration tests and reusable workflow internals execute cache actions from their own exact checkout. The WASI policy permits those local
 actions only for the provider repository, after a SHA-pinned checkout of the
 provider itself or the exact reusable workflow repository/revision. Consumer
 repositories still require SHA-pinned external canonical actions or a shared
@@ -485,6 +507,20 @@ A runner registration remains **repository-scoped** in our current deployment. T
 Private builds use the existing managed sccache backend (Garage) and never create their own sccache daemon or an Actions-backed compiler-cache snapshot. When `/usr/local/libexec/sccache-client` exists, the workflow calls that canonical host wrapper **without overriding its managed UDS/TCP selection**. It is already configured for the correct daemon on Acer and Asus. For containerized runners with a mounted `/run/host-sccache/sccache.sock` and matching `/usr/local/bin/sccache` client, the workflow uses the mounted socket instead. The client must be compatible with the host daemon; otherwise the job fails rather than silently falling back or spawning a second cache. Both use `SCCACHE_START_SERVER=0` and `SCCACHE_NO_AUTO_START_SERVER=1`, and the finalizer requires backend error counters not to increase.
 
 The caller still controls toolchain, components, targets, `RUSTFLAGS`, timeout, command, and validation tier. Public callers may choose the GitHub-hosted runner label and Actions cache size. Private executor selection and compiler-cache backend are centralized. Existing direct-workflow jobs that hardcode `asus` must migrate to these shared workflows or update their own `runs-on` labels; a shared workflow cannot rewrite a separate caller's direct jobs.
+
+### Declared native command actions
+
+Use `native-action-manifest: path/to/action.json` in a managed private Linux
+Rust job or the native local CI provider to reuse verified deterministic
+command results through the existing sccache scheduler and CAS. Both dispatch
+through the same adapter after tests and before the ordinary `command`.
+The managed release must advertise `native-command-action-v1`. Public hosted
+runners currently use Mozilla sccache and cannot execute this contract;
+reject unsupported backends rather than create a separate cache. Prepare
+immutable tools and inputs (including digest-verified downloaded references)
+in `prepare-command` or earlier, then reference them from the manifest.
+Hardware, external mutation, live network, entropy/time-dependent actions
+and unknown dependencies belong in ordinary commands.
 
 ### Independent reference tools
 
@@ -620,7 +656,7 @@ Malformed thresholds, missing Git bases, malformed acceptance entries, and
 source files escaping the scan root fail closed. An all-zero first-push baseline
 is unsupported by this differential check; `merge_group` is supported.
 
-The [clone-regression-smoke.yml](.github/workflows/clone-regression-smoke.yml)
+The [provider-ci.yml](.github/workflows/provider-ci.yml)
 provider workflow tests the real binary and Git history, including exact and
 renamed clones, accepted changes, moves, test-only advisory findings, production
 copies inside tests, larger test clones, malformed configuration, and reviewed
@@ -785,10 +821,34 @@ are required. Stable or independently pinned release compatibility jobs stay sep
 
 ### Provider CI scheduling
 
-Provider policy tests share the portable-policy workflow and a single Linux build. Its WASI fixture suite runs against both the freshly built and checked-in bundle; Windows and macOS test the checked-in bundle. The same Linux job also exercises real quarantine transport and composite-action behavior. Provider workflow validation and toolchain/cache policy checks run together in provider-checks. Clone, language and Rust integration canaries use targeted inputs rather than triggering on unrelated policy fixtures or README edits. Reusable consumer workflows are unchanged.
+The provider has one authoritative validation workflow. It uses a single seven-day-quarantined SHA of its own shared Rust, clone, source-quality, Renovate and merge-gate workflows. Candidate contract tests share one Linux runner. Native policy tests execute once in the pinned strict Rust workflow. The portable smoke tests each distinct binary once. Independent hosted integration jobs are reserved for the contracts that need a separate environment. Manually fast-forward the ci-for-ci branch to a main revision at least seven days old; Renovate tracks ci-for-ci and updates all immutable self-pins in a single auto-merge PR. CI rejects mixed pins, pins outside the approved branch history, or pins less than seven days old. Ordinary consumer pins are unaffected. An emergency OSV quarantine-policy bootstrap may replace only the aged strict workflow's quarantine-action reference with an independently validated security-policy revision; the verifier checks its entire tree against the aged parent and rejects any other change. Ordinary external release ages remain enforced. Retire the overlay once the approved ci-for-ci revision contains the security-aware gate.
 
 ### Fleet dependency reports
 
 Run `node scripts/fleet-dependency-report.mjs OWNER OUTPUT_DIRECTORY [REPOSITORY ...]` with an authenticated GitHub CLI. By default it inventories non-archived repositories whose primary language is Rust; explicit repository names allow focused checks. It prefers the newest usable default-branch scan and falls back to a pull-request scan, keeping workspace reports at one source revision. Public reports come from dependency-health artifacts; private reports and artifact-upload failures are recovered from job logs. The output `reports.json` includes the source run, branch, revision, workspace directory, raw findings, deduplicated counts, and unavailable reports. `latestCandidateSha` identifies newer CI without a usable scan; a zero is reported only for a valid scanner result. The inventory is bounded to recent workflow runs and the artifact API's latest page, so absence is not proof of no historical scan. Store this output outside the checkout.
 
-For a fully declared reproducible command, use `native-action-manifest: path/to/action.json` in the Rust CI workflow. Both hosted and local providers run the same managed sccache action entry point after tests, before the ordinary `command`. Requires a Linux native scheduler and a release advertising `native-command-action-v1`; unsupported configurations fail rather than starting another cache. Prepare immutable tool and input trees (including digest-verified downloaded references) in `prepare-command` or earlier, then reference them from the manifest. Never use this input for hardware, external mutation, live network, entropy/time-dependent actions or unknown dependencies; keep those in ordinary commands.
+### Shared CI executable release
+
+The Linux x86-64 tool payload is assembled once per distinct source recipe
+(`languages/tools/build.sh`, packager, extraction contract, and dated Rust
+toolchain). Renovate manages the upstream release/tag and checksum pairs,
+Git-source revisions, and the cross container digest. The provider compiles
+first-party tools using mandatory sccache and verifies each executable.
+Successful main CI publishes an immutable `ci-tools-<recipe SHA256>` release,
+then a versioned provider release and advances `ci-release`. Consumers select
+the tool bundle from the exact provider checkout, not a mutable "latest" asset
+or a separate tool version list. Candidate provider validation explicitly
+builds its not-yet-published inputs; consumers never fall back to such a build.
+
+### Automated lockfile security repair
+
+`scripts/security-repair.sh SCANNER SCRATCH_DIRECTORY [--apply] [--max-prs N] (--fleet|OWNER/REPOSITORY...)`
+audits every tracked Cargo.lock by exact registry identity using cargo-anoint's
+standalone lockfile interface. It clones with blob filtering, checks out only
+affected repositories, independently compares security findings before and after
+a targeted repair, and accepts only strict reductions with no new findings.
+It submits only Cargo.lock changes with normal CI-gated automerge, avoids
+competing with existing Renovate security PRs, and opens or updates a dedicated
+issue when source changes or standalone build-input materialization are needed.
+Dry-run is the default. Scratch checkouts are removed on exit. Use the existing
+managed GitHub App credentials and the verified shared CI release scanner.

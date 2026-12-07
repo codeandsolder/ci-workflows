@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: ""
+      changed-commands:
+        description: JSON array of named additional commands with literal repository-relative input/output paths; qualify on contract changes or explicit validation
+        required: false
+        type: string
+        default: ""
       rust-toolchain:
         description: Explicit release compatibility toolchain, or the exact routine repository pin
         required: false
@@ -189,6 +194,8 @@ jobs:
           TEST_SHARD_INDEX: ${{ inputs.test-shard-index }}
           HAS_TEST_SUITES: ${{ inputs.test-suites != '' }}
           HAS_PLAIN_TEST_SUITES: ${{ inputs.plain-test-suites != '' }}
+          HAS_NATIVE_ACTION: ${{ inputs.native-action-manifest != '' }}
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
           TEST_DEPENDENCIES_SUCCEEDED: ${{ inputs.test-dependencies-succeeded }}
         run: |
           case "$VALIDATION_TIER" in
@@ -204,8 +211,17 @@ jobs:
             exit 2
           fi
 
+          if [[ "$HAS_TEST_SUITES" == true && ( "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ) ]]; then
+            echo "Unified shared test suites require Linux X64" >&2
+            exit 2
+          fi
           if [[ "$HAS_PLAIN_TEST_SUITES" == true && ( "$HAS_TEST_SUITES" == true || "$TEST_PHASE" != full || "$VALIDATION_TIER" != routine || "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 || "$CACHE_EXECUTION" != native ) ]]; then
             echo "Plain test suites require a routine native Linux X64 job without instrumented tests or sharding" >&2
+            exit 2
+          fi
+
+          if [[ "$HAS_NATIVE_ACTION" == true && ( "$PRIVATE_REPOSITORY" != true || "$RUNNER_OS" != Linux || "$CACHE_EXECUTION" != native || "$TEST_PHASE" != full ) ]]; then
+            echo "Declared native command actions require a managed private Linux job with native execution and full test phase" >&2
             exit 2
           fi
 
@@ -255,6 +271,9 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/rust-test-impact
+            languages/tools
+            rust-toolchain.toml
+            .github/scripts
             scripts
             .github/actions/rust-strict-suites
             .github/actions/rust-dependency-quality
@@ -273,7 +292,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: codeandsolder/rust-skills2
-          ref: fb558eb2b2e9bd20d3ba03ada0ed1638f833604a # main
+          ref: fb558eb2b2e9bd20d3ba03ada0ed1638f833604a # ci-policy
           path: .rust-skills2-gate
           persist-credentials: false
           sparse-checkout: |
@@ -574,9 +593,12 @@ jobs:
 
       - name: Install pinned Nextest for uninstrumented tests
         if: inputs.plain-test-suites != ''
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: cargo-nextest@0.9.152
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          binary=$(bash .ci-workflows/languages/tools/install.sh cargo-nextest "$RUNNER_TEMP/ci-nextest")
+          dirname "$binary" >> "$GITHUB_PATH"
 
       - name: Run uninstrumented full test suites
         if: inputs.plain-test-suites != ''
@@ -599,6 +621,15 @@ jobs:
         run: |
           set -euo pipefail
           ${{ inputs.command }}
+
+      - name: Run path-scoped caller validation
+        if: inputs.changed-commands != ''
+        shell: bash
+        env:
+          CHANGED_COMMANDS: ${{ inputs.changed-commands }}
+        run: |
+          set -euo pipefail
+          node .ci-workflows/.github/scripts/changed-validation.mjs github "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH" "$GITHUB_SHA" "$CHANGED_COMMANDS"
 
       - name: Collect mandatory dependency scan
         if: always() && steps.dependency-scan.outputs.scan-state != ''

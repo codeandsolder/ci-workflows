@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { collector } from './suite.mjs';
+import { collector, nextestVersion } from './suite.mjs';
 
-const source = readFileSync(new URL('./suite.mjs', import.meta.url), 'utf8');
-
-test('collector installation and baseline scope share one immutable source pin', () => {
-  assert.match(collector.repository, /^https:\/\/github\.com\/(?:max-sixty|codeandsolder)\/cargo-affected\.git$/);
-  assert.match(collector.revision, /^[0-9a-f]{40}$/);
-  assert.match(source, /collector\.repository, collector\.revision, nextestVersion, process\.platform/);
-  assert.match(source, /'--git', collector\.repository, '--rev', collector\.revision/);
+test('collector and Nextest report the same source identities as the tool bundle', () => {
+  const recipe = fileURLToPath(new URL('../../../languages/tools/build.sh', import.meta.url));
+  const info = name => execFileSync('bash', [recipe, '--info', name], {encoding: 'utf8'}).trim().split('\t');
+  const [repository, , revision] = info('cargo-affected');
+  assert.deepEqual(collector, {repository, revision});
+  assert.equal(info('cargo-nextest')[1], 'cargo-nextest-' + nextestVersion);
 });
