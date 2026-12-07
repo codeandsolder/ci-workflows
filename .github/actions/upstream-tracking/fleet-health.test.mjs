@@ -21,3 +21,22 @@ test('report identifies inventory or API failures, not healthy entries', () => {
   const r=report([{repo:'owner/ok',problems:[]},{repo:'owner/fail',url:'https://github.com/owner/fail/actions/runs/1',problems:['No scheduled run']},{repo:'owner/missing',problems:['Cannot verify tracker inventory via API']}]);
   assert.equal(r.bad.length,2); assert.match(r.markdown,/owner\/fail.*No scheduled run/); assert.match(r.markdown,/owner\/missing/); assert.doesNotMatch(r.markdown,/owner\/ok/);
 });
+
+
+test('successful same-day no-op cannot mask the exact failed observation attempt', () => {
+  const workflow = {state:'active', id:42};
+  const observation = {...healthy.observation, attemptRun:{id:12345, attempt:1}};
+  const scheduled = {...healthy.scheduled, id:12346, run_attempt:1};
+  const attempt = {id:12345, run_attempt:1, workflow_id:42, event:'workflow_dispatch', status:'completed', conclusion:'failure'};
+  assert.deepEqual(assess({workflow, observation, scheduled, attempt}, now), ['Observation attempt 12345/1: failure']);
+  assert.deepEqual(assess({workflow, observation, scheduled, attempt:{...attempt, conclusion:'success'}}, now), []);
+  for (const bad of [undefined, {...attempt, run_attempt:2, conclusion:'success'}, {...attempt, workflow_id:43}, {...attempt, event:'pull_request'}]) {
+    assert.deepEqual(assess({workflow, observation, scheduled, attempt:bad}, now), ['Cannot verify recorded observation attempt']);
+  }
+});
+test('same failed scheduled attempt is reported only once', () => {
+  const workflow = {state:'active', id:42};
+  const observation = {...healthy.observation, attemptRun:{id:12345, attempt:1}};
+  const attempt = {...healthy.scheduled, id:12345, run_attempt:1, workflow_id:42, event:'schedule', conclusion:'failure'};
+  assert.deepEqual(assess({workflow, observation, scheduled:attempt, attempt}, now), ['Scheduled run: failure']);
+});

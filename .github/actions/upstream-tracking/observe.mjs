@@ -7,6 +7,19 @@ export const QUARANTINE_MS = 72 * 60 * 60 * 1000;
 const STATE_REF = "refs/heads/automation/upstream-observations";
 const SHA = /^[0-9a-f]{40}$/;
 
+export function validAttemptRun(run) {
+  return Number.isSafeInteger(run?.id) && run.id > 0 &&
+    Number.isSafeInteger(run.attempt) && run.attempt > 0;
+}
+
+function attemptRun() {
+  const { GITHUB_RUN_ID: id, GITHUB_RUN_ATTEMPT: attempt, GITHUB_ACTIONS: actions } = process.env;
+  if (!id && !attempt && actions !== "true") return undefined;
+  const run = { id: Number(id), attempt: Number(attempt) };
+  if (!validAttemptRun(run)) throw new Error("Invalid Actions observation attempt identity");
+  return run;
+}
+
 export function planObservation(previous, source, tip, now, isAncestor, releaseTag = null, tagValid = () => true) {
   if (!SHA.test(tip) || !Number.isSafeInteger(now) || now < 0) {
     throw new Error("Invalid upstream tip or observation time");
@@ -52,6 +65,7 @@ function loadState() {
   const previous = JSON.parse(git(["show", parent + ":observations.json"]));
   if (typeof previous.source !== "string" || !Number.isSafeInteger(previous.lastAttempt) ||
       previous.lastAttempt < 0 || !Array.isArray(previous.observations) ||
+      (previous.attemptRun !== undefined && !validAttemptRun(previous.attemptRun)) ||
       previous.observations.some(({ sha, firstObserved }) => !SHA.test(sha) ||
         !Number.isSafeInteger(firstObserved) || firstObserved < 0 || firstObserved > previous.lastAttempt)) {
     throw new Error("Invalid upstream observation state");
@@ -75,6 +89,8 @@ function main([repository, branch, releasePrefix = ""]) {
   const source = repository + ":" + branch + (releasePrefix ? ":releases:" + releasePrefix : "");
   const { previous, parent } = loadState();
   const now = Date.now();
+  const run = attemptRun();
+  const withRun = state => run ? {...state, attemptRun: run} : state;
   const output = (key, value) => appendFileSync(process.env.GITHUB_OUTPUT, key + "=" + value + "\n");
   const base = git(["rev-parse", "HEAD"]);
   output("base", base);
@@ -87,9 +103,9 @@ function main([repository, branch, releasePrefix = ""]) {
   if (previous?.source === source && previous.lastAttempt > now) throw new Error("Observation clock moved backwards");
   // Claim the day's attempt before fetching; a failed fetch cannot turn
   // manual dispatches into an unbounded retry loop.
-  const attempt = saveState({
+  const attempt = saveState(withRun({
     source, lastAttempt: now, observations: previous?.source === source ? previous.observations : [],
-  }, parent);
+  }), parent);
   git(["fetch", "--no-tags", "https://github.com/" + repository + ".git", "refs/heads/" + branch]);
   const branchTip = git(["rev-parse", "FETCH_HEAD"]);
   let tip = branchTip;
@@ -119,7 +135,7 @@ function main([repository, branch, releasePrefix = ""]) {
     return ancestor(sha, head);
   };
   const result = planObservation(previous, source, tip, observedAt, reachable, releaseTag, tagValid);
-  saveState(result.state, attempt);
+  saveState(withRun(result.state), attempt);
   let reviewed = null;
   if (git(["ls-tree", "-r", "--name-only", base, ".github/upstream-reconciliation/reviewed-source-sha"])) {
     reviewed = git(["show", base + ":.github/upstream-reconciliation/reviewed-source-sha"]);
