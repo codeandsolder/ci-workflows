@@ -1,4 +1,3 @@
-/zipp-python/vendor/** -text
 
 # The WASM provenance manifest hashes these exact source bytes. Never let
 # checkout newline conversion change the digest on another host.
