@@ -28,6 +28,11 @@ assert.deepEqual(self.packageRules,[{
  automergeType:'pr'
 }]);
 require('node:child_process').execFileSync(process.execPath,['scripts/promote-strict-policy.mjs'],{stdio:'inherit'});
+assert.equal(fleet.osvVulnerabilityAlerts,true);
+assert.equal(fleet.vulnerabilityAlerts.automerge,true);
+assert.equal(fleet.vulnerabilityAlerts.automergeType,'pr');
+assert.equal(fleet.vulnerabilityAlerts.minimumReleaseAge,null);
+assert.equal(fleet.vulnerabilityAlerts.rangeStrategy,'update-lockfile');
 assert.equal(fleet.ignoreTests,false);
 assert.equal(trust.platformAutomerge,false);
 assert.equal(trust.ignoreTests,false);

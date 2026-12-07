@@ -68,6 +68,10 @@ fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
             quarantine::diff()?;
             return Ok(true);
         }
+        "quarantine-security" => {
+            quarantine::security()?;
+            return Ok(true);
+        }
         "quarantine-age" => {
             quarantine::age()?;
             return Ok(true);

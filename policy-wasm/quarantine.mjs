@@ -196,14 +196,87 @@ export async function lookupPublications(packages, request = fetch, transport = 
   return Object.fromEntries(output);
 }
 
-export async function quarantine(module, root, ref, selector, hours, request = fetch, now, transport = defaultTransport) {
+// The host supplies only authoritative HTTPS data; the portable guest makes
+// the exemption decision. Failure, pagination or incomplete responses never
+// release a quarantined package.
+async function securityExemptions(module, root, snapshot, young, request) {
+  const inventory = files => guest(module, root, 'quarantine-diff', {
+    selector: 'auto', before: {}, after: files, removed_manifests: {},
+  });
+  const names = new Set(young.map(pkg => pkg.name));
+  const before = inventory(snapshot.before).filter(pkg => names.has(pkg.name));
+  const after = inventory(snapshot.after).filter(pkg => names.has(pkg.name));
+  if (!before.length) return [];
+  const packages = [...new Map([...before, ...after].map(pkg => [JSON.stringify([pkg.name, pkg.version]), pkg])).values()];
+  const queries = packages.map(pkg => ({package: {name: pkg.name, ecosystem: 'crates.io'}, version: pkg.version}));
+  const matches = new Map();
+  const advisories = new Map();
+  const headers = {'Accept': 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'codeandsolder-ci-release-quarantine/1.0'};
+  try {
+    // Bound the call size and handle OSV pagination per exact query.
+    let pending = queries.map((query, index) => ({query, index}));
+    const ids = packages.map(() => new Set());
+    for (let page = 0; pending.length; page++) {
+      if (page === 20) throw new Error('OSV pagination limit exceeded');
+      const next = [];
+      for (let start = 0; start < pending.length; start += 100) {
+        const chunk = pending.slice(start, start + 100);
+        const response = await request('https://api.osv.dev/v1/querybatch', {
+          method: 'POST', headers, body: JSON.stringify({queries: chunk.map(entry => entry.query)}), signal: AbortSignal.timeout(30_000),
+        });
+        if (!response.ok) throw new Error('OSV HTTP ' + response.status);
+        const {results} = await response.json();
+        if (!Array.isArray(results) || results.length !== chunk.length) throw new Error('incomplete OSV batch');
+        for (const [offset, result] of results.entries()) {
+          const {query, index} = chunk[offset];
+          if (!result || typeof result !== 'object' || (result.vulns !== undefined && !Array.isArray(result.vulns))) throw new Error('invalid OSV result');
+          for (const vuln of result.vulns ?? []) {
+            if (typeof vuln.id !== 'string' || !vuln.id) throw new Error('invalid OSV advisory ID');
+            ids[index].add(vuln.id);
+          }
+          if (result.next_page_token) next.push({query: {...query, page_token: result.next_page_token}, index});
+        }
+      }
+      pending = next;
+    }
+    for (const [index, pkg] of packages.entries()) {
+      if (!matches.has(pkg.name)) matches.set(pkg.name, new Map());
+      matches.get(pkg.name).set(pkg.version, [...ids[index]]);
+    }
+    for (const id of new Set(ids.flatMap(set => [...set]))) {
+      const response = await request('https://api.osv.dev/v1/vulns/' + encodeURIComponent(id), {headers, signal: AbortSignal.timeout(30_000)});
+      if (!response.ok) throw new Error('OSV advisory HTTP ' + response.status);
+      const advisory = await response.json();
+      if (advisory.id !== id || !Array.isArray(advisory.affected)) throw new Error('invalid OSV advisory');
+      advisories.set(id, advisory);
+    }
+    return guest(module, root, 'quarantine-security', {before, after, young,
+      matches: Object.fromEntries([...matches].map(([name, versions]) => [name, Object.fromEntries(versions)])),
+      advisories: Object.fromEntries(advisories)});
+  } catch (error) {
+    console.error('OSV security exemption unavailable; normal quarantine remains active: ' + error.message);
+    return [];
+  }
+}
+
+export async function quarantine(module, root, ref, selector, hours, request = fetch, now, transport = defaultTransport, securityRequest = request) {
   if (!Number.isSafeInteger(hours) || hours < 0) throw new Error('hours must be a non-negative integer');
-  const packages = guest(module, root, 'quarantine-diff', gather(root, ref, selector));
+  const snapshot = gather(root, ref, selector);
+  const packages = guest(module, root, 'quarantine-diff', snapshot);
   if (packages.length === 0) return {issues: [], count: 0, metadataUnavailable: false};
   const checkedAt = now ?? Date.now();
   const publications = await lookupPublications(packages, request, transport);
   const metadataUnavailable = packages.some(({name, version}) => publications[name]?.[version]?.kind !== 'found');
-  const issues = guest(module, root, 'quarantine-age', {now_ms: checkedAt, hours, packages, publications});
+  const young = packages.filter(({name, version}) => {
+    const publication = publications[name]?.[version];
+    return publication?.kind === 'found' && publication.time_ms <= checkedAt && publication.time_ms > checkedAt - hours * 3_600_000;
+  });
+  const exemptions = young.length ? await securityExemptions(module, root, snapshot, young, securityRequest) : [];
+  for (const {package: pkg, advisories} of exemptions) {
+    console.log('OSV security override: ' + pkg.name + ' ' + pkg.version + ' fixes ' + advisories.join(', '));
+  }
+  const remaining = packages.filter(pkg => !exemptions.some(({package: exempt}) => exempt.name === pkg.name && exempt.version === pkg.version && exempt.source === pkg.source));
+  const issues = guest(module, root, 'quarantine-age', {now_ms: checkedAt, hours, packages: remaining, publications});
   return {issues, count: packages.length, metadataUnavailable};
 }
 
