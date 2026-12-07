@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { verifyGenerated } from "./generated.mjs";
 import { archiveRef } from "./history.mjs";
+import { changedCiPaths } from "./ci-paths.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const [target, base, head, upstream, bundle, source, generated] = process.argv.slice(2);
@@ -12,7 +13,8 @@ if (git("rev-parse", "HEAD") !== base) throw new Error("Fork base changed");
 git("fetch", "--no-tags", bundle, "HEAD");
 if (git("rev-parse", "FETCH_HEAD") !== head) throw new Error("Candidate differs from validated revision");
 git("merge-base", "--is-ancestor", upstream, head);
-git("diff", "--exit-code", base, head, "--", ".github/workflows");
+const drift = changedCiPaths(base, head);
+if (drift.length) throw new Error("Validated candidate changes reviewed CI: " + drift.join(", "));
 if (source) verifyGenerated(source, head, generated);
 
 // Keep immutable reachability for downstream Cargo Git pins and old reviewed
