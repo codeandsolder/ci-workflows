@@ -633,7 +633,7 @@ jobs:
   publish-tool-bundle:
     name: Publish validated shared CI release
     needs: [terminal, tool-bundle]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && !cancelled() && needs.terminal.result == 'success' && needs.tool-bundle.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
