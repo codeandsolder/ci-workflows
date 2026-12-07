@@ -549,6 +549,13 @@ jobs:
       contents: read
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-upstream
+          persist-credentials: false
+          sparse-checkout: .github/actions/upstream-tracking
       - name: Maintain tracking and CI-review issues
         env:
           GH_TOKEN: ${{ github.token }}
@@ -565,6 +572,15 @@ jobs:
           BASE: ${{ needs.observe.outputs.base }}
           UPSTREAM: ${{ needs.observe.outputs.upstream }}
           TIP: ${{ needs.observe.outputs.tip }}
+          PREPARE_CHANGED: ${{ needs.prepare.outputs.changed }}
+          PREPARED_HEAD: ${{ needs.prepare.outputs.head }}
+          GENERATION_REQUIRED: ${{ inputs.generation-script != '' }}
+          GENERATE_ELIGIBLE: ${{ needs.generate.outputs.eligible }}
+          GENERATED_HEAD: ${{ needs.generate.outputs.head }}
+          VALIDATED_HEAD: ${{ needs.validate.outputs.head }}
+          RUST: ${{ needs.validate.outputs.rust }}
+          RUST_TOOLCHAIN: ${{ inputs.rust-toolchain }}
+          RELEASE_NEEDED: ${{ needs.validate.outputs.release_needed }}
         run: |
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
@@ -586,18 +602,17 @@ jobs:
             issue=$(lookup "$1")
             if [[ -n "$issue" ]]; then gh issue close "$issue" --repo "$repo" --comment "Recovered: $url"; fi
           }
-          failed=false
-          for result in "$OBSERVE" "$PREPARE" "$GENERATE" "$VALIDATE" "$PUBLISH" "$RELEASE"; do
-            if [[ "$result" == failure || "$result" == cancelled ]]; then failed=true; fi
-          done
+          outcome=$(node .ci-upstream/.github/actions/upstream-tracking/outcome.mjs)
+          state=$(jq -r .state <<< "$outcome")
+          reason=$(jq -r .reason <<< "$outcome")
           if [[ "$DRIFT" == true ]]; then
             maintain "Upstream CI changes require manual reconciliation" "Incoming CI configuration, actions, scripts or toolchain changes need a reviewed PR. Fork base: $BASE; upstream: $UPSTREAM. Run: $url"
           fi
-          if [[ "$failed" == true ]]; then
-            maintain "Upstream tracking failed" "$(printf 'Upstream tracking failed.\n\nObservation: %s\nPreparation: %s\nGeneration: %s\nValidation: %s\nPublication: %s\nRelease: %s\nFork base: %s\nEligible upstream: %s\nObserved tip: %s\n\nRun: %s\n' "$OBSERVE" "$PREPARE" "$GENERATE" "$VALIDATE" "$PUBLISH" "$RELEASE" "$BASE" "$UPSTREAM" "$TIP" "$url")"
+          if [[ "$state" == failed ]]; then
+            maintain "Upstream tracking failed" "$(printf 'Upstream tracking failed: %s\n\nObservation: %s\nPreparation: %s\nGeneration: %s\nValidation: %s\nPublication: %s\nRelease: %s\nFork base: %s\nEligible upstream: %s\nObserved tip: %s\n\nRun: %s\n' "$reason" "$OBSERVE" "$PREPARE" "$GENERATE" "$VALIDATE" "$PUBLISH" "$RELEASE" "$BASE" "$UPSTREAM" "$TIP" "$url")"
             exit 1
           fi
-          if [[ "$CHECKED" == true && "$VALIDATE" == success && "$ELIGIBLE" != false ]]; then
+          if [[ "$state" == recovered ]]; then
             close "Upstream tracking failed"
             close "Automated upstream parity failure"
           fi

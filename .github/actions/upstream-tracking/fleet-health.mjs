@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { validAttemptRun } from './observe.mjs';
 
 const exec = promisify(execFile);
 const owner = 'codeandsolder';
@@ -13,7 +14,7 @@ const caller = /^\s*uses:\s*['"]?codeandsolder\/ci-workflows\/\.github\/workflow
 const candidate = /(?:upstream|sync|track)/i;
 const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
 
-export function assess({ workflow, scheduled, observation }, now) {
+export function assess({ workflow, scheduled, observation, attempt }, now) {
   const problems = [];
   if (workflow.state !== 'active') problems.push(`Workflow ${workflow.state}`);
   const created = timestamp(scheduled?.created_at);
@@ -23,6 +24,16 @@ export function assess({ workflow, scheduled, observation }, now) {
   if (!Number.isSafeInteger(observation?.lastAttempt) || observation.lastAttempt < 0 || !Array.isArray(observation.observations) || !observation.observations.length || typeof observation.source !== 'string') problems.push('Missing or invalid observation state');
   else if (now - observation.lastAttempt >= maxAge) problems.push('Observation state stale (48 hours)');
   else if (observation.lastAttempt > now) problems.push('Observation clock in future');
+  const run = observation?.attemptRun;
+  if (run !== undefined) {
+    if (!validAttemptRun(run) || attempt?.id !== run.id || attempt.run_attempt !== run.attempt ||
+        attempt.workflow_id !== workflow.id || !['schedule', 'workflow_dispatch'].includes(attempt.event)) {
+      problems.push('Cannot verify recorded observation attempt');
+    } else if (attempt.status === 'completed' && attempt.conclusion !== 'success' &&
+        !(scheduled?.id === run.id && scheduled.run_attempt === run.attempt && scheduled.conclusion === attempt.conclusion)) {
+      problems.push(`Observation attempt ${run.id}/${run.attempt}: ${attempt.conclusion}`);
+    }
+  }
   return problems;
 }
 
@@ -56,14 +67,20 @@ async function inspect(repo, now) {
     }
     if (!caller.test(source)) continue;
     const errors = [];
-    let scheduled, observation;
+    let scheduled, observation, attempt;
     try {
       const runs = await api(`repos/${name}/actions/workflows/${workflow.id}/runs?event=schedule&branch=${encodeURIComponent(repo.default_branch)}&per_page=1`);
       scheduled = runs.workflow_runs[0];
     } catch { errors.push('Scheduled run API unavailable'); }
     try { observation = JSON.parse(await contents(name, 'observations.json', 'automation/upstream-observations')); }
     catch { errors.push('Observation state API unavailable'); }
-    found.push({ repo: name, workflow: workflow.path, url: scheduled?.html_url ?? workflow.html_url, problems: [...errors, ...assess({workflow, scheduled, observation}, now)] });
+    if (validAttemptRun(observation?.attemptRun)) {
+      const run = observation.attemptRun;
+      try { attempt = await api(`repos/${name}/actions/runs/${run.id}/attempts/${run.attempt}`); }
+      catch { /* assess flags an unverified recorded attempt */ }
+    }
+    const failedAttempt = attempt?.status === 'completed' && attempt.conclusion !== 'success';
+    found.push({ repo: name, workflow: workflow.path, url: (failedAttempt ? attempt.html_url : scheduled?.html_url) ?? workflow.html_url, problems: [...errors, ...assess({workflow, scheduled, observation, attempt}, now)] });
   }
   if (known && !found.length) found.push({ repo: name, problems: ['Enrolled repository has no shared tracker caller'] });
   return found;
