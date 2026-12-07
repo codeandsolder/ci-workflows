@@ -50,6 +50,20 @@ scan() {
     local lock=$1 output=$2
     "$scanner" anoint --security-only --lockfile "$lock" --json > "$output" && report_valid "$output"
 }
+# Only enable native automerge when the target has real required CI checks.
+# Without an active rule, gh --auto can immediately merge a PR.
+enable_protected_automerge() {
+    local repo=$1 branch=$2 url=$3 rules protection
+    if rules=$(gh api "repos/$repo/rules/branches/$branch" 2>/dev/null) &&
+        jq -e 'any(.[]; .type == "required_status_checks" and (.parameters.required_status_checks|length)>0)' <<< "$rules" >/dev/null; then
+        gh pr merge "$url" --auto --squash
+    elif protection=$(gh api "repos/$repo/branches/$branch/protection" 2>/dev/null) &&
+        jq -e '((.required_status_checks.contexts // [])|length)>0 or ((.required_status_checks.checks // [])|length)>0' <<< "$protection" >/dev/null; then
+        gh pr merge "$url" --auto --squash
+    else
+        printf '%s: native required-check protection unavailable; repair PR awaits verified CI merge\n' "$repo"
+    fi
+}
 emitted=0
 failures=0
 audit_repo() (
@@ -86,7 +100,7 @@ audit_repo() (
         fi
     done < "$run/paths"
     printf '%s: %s tracked lockfiles; %s affected\n' "$repo" "${#locks[@]}" "${#vulnerable[@]}"
-    [[ ${#vulnerable[@]} -gt 0 && $apply == true ]] || exit 0
+    [[ ${#vulnerable[@]} -gt 0 && $apply == true && $emitted -lt $maximum ]] || exit 0
     # Do not compete with existing dedicated security repairs. Renovate can
     # submit the same fixed version via its vulnerability alert workflow.
     open=$(gh pr list -R "$repo" --state open --limit 100 --json number,title,headRefName,author)
@@ -170,12 +184,11 @@ audit_repo() (
     git commit -m 'Repair OSV-verified Cargo lockfile vulnerabilities'
     git push -u origin "HEAD:refs/heads/$branch"
     url=$(gh pr create -R "$repo" --head "$branch" --base "$default" --title 'Repair OSV-verified Cargo lockfile vulnerabilities' --body 'Automated targeted Cargo updates. Every modified lockfile was independently re-audited against OSV; only lockfiles changed. Mandatory CI and normal quarantine policy remain authoritative.')
-    gh pr merge "$url" --auto --squash
+    enable_protected_automerge "$repo" "$default" "$url"
     echo "$url"
     exit 10
 )
 for repo in "${repos[@]}"; do
-    ((emitted < maximum)) || break
     rc=0
     # Do not invoke the function in a conditional: that disables errexit
     # inside Bash functions. Run it in an independent shell context.

@@ -32,6 +32,7 @@ set -euo pipefail
 case "$1 $2" in
     'api repos/codeandsolder/security-fixture') echo main ;;
     'api repos/codeandsolder/security-fixture/git/ref/heads/main') git --git-dir="$FIXTURE_ROOT/remote.git" rev-parse main ;;
+    'api repos/codeandsolder/security-fixture/rules/branches/main') printf '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"CI"}]}}]\n' ;;
     'pr list') printf '[]\n' ;;
     'issue list') : ;;
     'issue create') printf 'issue\n' >> "$FIXTURE_ROOT/actions"; echo 'https://example.invalid/issue/1' ;;
