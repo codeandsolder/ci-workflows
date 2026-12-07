@@ -3,11 +3,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // The two literal pins are needed by GitHub Actions and by the immutable
-// local CI planner. Promote them in one reviewed provider PR, never by
-// independent main-branch digest updates.
+// local CI planner. Promote them in one reviewed provider PR, through the validated source-only ci-policy branch.
 const targets = [
-  ['../.github/workflows/rust-sccache.yml', /(repository: codeandsolder\/rust-skills2\n\s+ref: )([a-f0-9]{40})( # main)/g],
-  ['../.github/workflows/source-quality.yml', /(uses: codeandsolder\/rust-skills2\/\.github\/actions\/python-strict@)([a-f0-9]{40})( # main)/g],
+  ['../.github/workflows/rust-sccache.yml', /(repository: codeandsolder\/rust-skills2\n\s+ref: )([a-f0-9]{40})( # ci-policy)/g],
+  ['../.github/workflows/source-quality.yml', /(uses: codeandsolder\/rust-skills2\/\.github\/actions\/python-strict@)([a-f0-9]{40})( # ci-policy)/g],
 ];
 
 function pins() {
@@ -33,7 +32,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [, , mirror, revision] = process.argv;
     if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Expected full immutable strict policy SHA');
     const git = (...args) => execFileSync('git', ['-C', mirror, ...args], {encoding:'utf8'}).trim();
-    git('merge-base', '--is-ancestor', revision, 'origin/main');
+    git('merge-base', '--is-ancestor', revision, 'origin/ci-policy');
     for (const file of ['scripts/strict_clippy.sh', '.github/actions/python-strict/action.yml', 'policy-wasm/module.json']) {
       git('cat-file', '-e', revision + ':' + file);
     }
