@@ -96,7 +96,7 @@ release cargo-llvm-cov taiki-e/cargo-llvm-cov v0.9.4 d01fe75620737e7319bedcee93c
 release doppelscan CMaintz/doppelscan v0.9.0 e5d5abd63abfb74dddfc52d60d58144f402218aa49b3b6b6e610d1e3171f355f 'doppelscan-{tag}-x86_64-unknown-linux-gnu.tar.gz' doppelscan
 release cargo-deny EmbarkStudios/cargo-deny 0.20.2 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f 'cargo-deny-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-deny
 release cargo-machete bnjbvr/cargo-machete v0.10.1 785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5 'cargo-machete-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-machete
-git_tool cargo-anoint https://github.com/codeandsolder/cargo-anoint.git ci-tool-source 517ae74d8cac5d076acd2c512b3663bf0a5d94e1
+git_tool cargo-anoint https://github.com/codeandsolder/cargo-anoint.git ci-tool-source 682b1aeafc278d721beb5570312d4b0876849881
 git_tool cargo-affected https://github.com/codeandsolder/cargo-affected.git main 18fedf22175d79aee4a57b71498f873a96e08f01
 
 if [[ $mode == --list ]]; then exit; fi
