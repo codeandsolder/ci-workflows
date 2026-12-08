@@ -221,11 +221,10 @@ source_job() {
 # Keep both provider archives outside the caller's Git workspace.
 strict_scope_phase() {
     local phase=$1
-    GITHUB_OUTPUT="$strict_output" node "$shared/.github/actions/rust-strict-suites/run.mjs" "$phase" "$gate"
+    GITHUB_OUTPUT="$strict_output" bash "$shared/policy-wasm/host.sh" strict-suites "$phase" "$gate" "$STRICT_SUITES"
 }
 strict_scope_prepare() {
     local strict_ref
-    [[ $(node "$shared/.github/actions/rust-strict-suites/run.mjs" interface) == strict-scopes-v1 ]] || fail "pinned provider lacks explicit strict-policy checkout support"
     strict_ref=$(jq -er '.checkouts[".rust-skills2-gate"] | select(.repository == "codeandsolder/rust-skills2") | .revision | strings' <<<"$contract")
     skills_checkout "$strict_ref"
     strict_output=$(mktemp "$scratch/strict-output.XXXXXXXX")
@@ -277,7 +276,7 @@ test_suite_job() {
 plain_suite_job() {
     local binary
     binary=$(quality_tool cargo-nextest)
-    PATH="$(dirname "$binary"):$PATH" node "$shared/scripts/plain-test-suites.mjs" "$1"
+    PATH="$(dirname "$binary"):$PATH" bash "$shared/policy-wasm/host.sh" plain-suites "$1"
 }
 
 effective_rustflags() {

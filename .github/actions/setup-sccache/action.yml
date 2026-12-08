@@ -210,15 +210,8 @@ runs:
         echo "Using managed private sccache transport: $transport"
         "$shim_dir/sccache" --version
         stats_json="$("$shim_dir/sccache" --show-stats --stats-format json)"
-        baseline="$(printf '%s' "$stats_json" | node -e '
-          let input = "";
-          process.stdin.on("data", chunk => input += chunk);
-          process.stdin.on("end", () => {
-            const stats = JSON.parse(input).stats ?? {};
-            process.stdout.write(`${stats.cache_read_errors ?? 0} ${stats.cache_write_errors ?? 0}`);
-          });
-        ')"
-        read -r baseline_read baseline_write <<< "$baseline"
+        baseline="$(printf '%s' "$stats_json" | bash "$GITHUB_ACTION_PATH/stats.sh" snapshot)"
+        read -r baseline_read baseline_write _ _ _ <<< "$baseline"
         {
           echo "$shim_dir"
         } >> "$GITHUB_PATH"

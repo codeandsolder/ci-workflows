@@ -36,9 +36,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the quarantined provider revision
-        run: node scripts/verify-provider-ci.mjs
       - uses: ./.github/actions/install-ci-host
+      - name: Verify the quarantined provider revision
+        run: |
+          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json verify-provider
       - name: Determine required suites
         id: classify
         run: |
@@ -49,8 +50,7 @@ jobs:
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         run: >-
           node --test
-          scripts/verify-provider-ci.test.mjs
-          .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
+          .github/actions/rust-test-impact/*.test.mjs
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
@@ -93,7 +93,6 @@ jobs:
         run: |
           node .github/scripts/check-runner-routing.cjs
           node .github/scripts/test-public-cache-key.cjs
-          node .github/scripts/test-cross-cache-stats.cjs
       - name: Isolate the candidate compiler cache daemon
         if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true') }}
         run: echo "SCCACHE_SERVER_UDS=$RUNNER_TEMP/ci-compiler-sccache.sock" >> "$GITHUB_ENV"
@@ -113,6 +112,9 @@ jobs:
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
           rustflags: ""
+      - name: Verify sccache statistics and cross-container aggregation
+        if: ${{ steps.classify.outputs.sccache-smoke == 'true' }}
+        run: bash .github/scripts/test-cross-cache-stats.sh
       - name: Verify the native transport bundle against the compiler output
         if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
         run: |
@@ -165,7 +167,7 @@ jobs:
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
           bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           bash policy-wasm/run.sh policy-wasm/module.json concurrency .
-          node --test scripts/plain-test-suites.test.mjs
+          bash scripts/test-suite-drivers.sh
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-native-command-action.sh
           bash scripts/test-local-ci.sh
