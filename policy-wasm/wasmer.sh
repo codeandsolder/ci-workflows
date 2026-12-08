@@ -23,8 +23,8 @@ else
 fi
 mkdir -p "$directory/bin"
 hash() {
-    if command -v sha256sum >/dev/null; then sha256sum -- "$1" | cut -d ' ' -f1
-    else shasum -a 256 -- "$1" | cut -d ' ' -f1; fi
+    if command -v sha256sum >/dev/null; then sha256sum --binary < "$1" | cut -d ' ' -f1
+    else shasum -a 256 --binary < "$1" | cut -d ' ' -f1; fi
 }
 valid() {
     [[ -x "$directory/bin/$binary" ]] || return 1
@@ -41,7 +41,8 @@ if ! valid; then
     curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 300 \
         --proto '=https' --proto-redir '=https' --output "$scratch/archive" \
         "https://github.com/wasmerio/wasmer/releases/download/v$version/$asset"
-    [[ $(hash "$scratch/archive") == "$digest" ]] || { echo 'Wasmer release checksum mismatch' >&2; exit 2; }
+    actual_digest=$(hash "$scratch/archive")
+    [[ $actual_digest == "$digest" ]] || { printf 'Wasmer %s checksum mismatch: expected %s, received %s (%s bytes)\n' "$asset" "$digest" "$actual_digest" "$(wc -c < "$scratch/archive")" >&2; exit 2; }
     tar -xOf "$scratch/archive" "bin/$binary" > "$scratch/$binary"
     chmod 755 "$scratch/$binary"
     actual=$("$scratch/$binary" --version)

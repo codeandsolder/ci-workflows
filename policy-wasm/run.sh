@@ -16,8 +16,8 @@ case "$module" in
         trap 'rm -rf -- "$scratch"' EXIT
         raw="$scratch/ci-policy.wasm"
         gzip -dc -- "$(dirname "$manifest")/module.wasm.gz" > "$raw"
-        if command -v sha256sum >/dev/null; then actual=$(sha256sum "$raw" | cut -d ' ' -f1)
-        else actual=$(shasum -a 256 "$raw" | cut -d ' ' -f1); fi
+        if command -v sha256sum >/dev/null; then actual=$(sha256sum --binary < "$raw" | cut -d ' ' -f1)
+        else actual=$(shasum -a 256 --binary < "$raw" | cut -d ' ' -f1); fi
         [[ $expected == "$actual" ]] || { echo 'CI policy WASM digest mismatch' >&2; exit 2; } ;;
     *) echo 'Expected compiled .wasm or policy module.json' >&2; exit 2 ;;
 esac
