@@ -1,5 +1,5 @@
 name: Cargo release-age quarantine
-description: Reject young crates.io versions unless OSV verifies removal of an affected predecessor and a fixed version.
+description: Reject young crates.io versions unless OSV verifies a fixed version replacing an affected predecessor or an exact security-fix release in a first lockfile.
 inputs:
   base-ref:
     description: Commit/ref whose lockfile is the comparison baseline.

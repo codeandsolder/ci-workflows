@@ -317,3 +317,39 @@ test('OSV exemption applies only to actual fixed versions and not unrelated youn
   f.write('Cargo.lock', lock(['affected','1.0.0'],['affected','1.0.1']));
   assert.equal((await run(osv())).issues.length, 1, 'retaining the vulnerable version does not fix it');
 });
+
+test('first lockfile permits only an exact clean OSV security-fix release', async t => {
+  const f = fixture(t);
+  f.write('README.md', 'New project without a lockfile');
+  const base = f.baseline();
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const publication = async () => ({ok:true, json:async () => ({versions:[
+    {num:'1.0.0', created_at:'2026-12-01T10:00:00Z'},
+    {num:'1.0.1', created_at:'2026-12-07T10:00:00Z'},
+    {num:'1.0.2', created_at:'2026-12-07T11:00:00Z'},
+  ]})});
+  const osv = ({informational = null, candidateVulnerable = false, missing = false, withdrawn = false} = {}) => async (url, options) => {
+    if (url.endsWith('/querybatch')) {
+      return {ok:true, json:async () => ({results:JSON.parse(options.body).queries.map(q =>
+        !missing && q.package.name === 'affected' && (q.version === undefined || q.version === '1.0.0' || candidateVulnerable)
+          ? {vulns:[{id:'RUSTSEC-test'}]} : {})})};
+    }
+    assert.ok(url.endsWith('/RUSTSEC-test'));
+    return {ok:true,json:async () => ({id:'RUSTSEC-test', ...(withdrawn ? {withdrawn:'2026-12-07T11:00:00Z'} : {}), affected:[{
+      package:{name:'affected',ecosystem:'crates.io'},
+      ranges:[{type:'SEMVER',events:[{introduced:'1.0.0'},{fixed:'1.0.1'}]}],
+      database_specific:{informational},
+    }]})};
+  };
+  const run = request => quarantine(module, f.root, base, 'auto', 72, publication, now, fakeTransport().transport, request);
+  f.write('Cargo.lock', lock(['affected','1.0.1'],['unrelated','1.0.1']));
+  f.git('add','Cargo.lock');
+  assert.deepEqual((await run(osv())).issues, ['unrelated 1.0.1: published 2026-12-07T10:00:00Z, younger than 72h']);
+  for (const options of [{informational:'unmaintained'}, {candidateVulnerable:true}, {missing:true}, {withdrawn:true}]) {
+    assert.equal((await run(osv(options))).issues.length, 2);
+  }
+  f.write('Cargo.lock', lock(['affected','1.0.2']));
+  assert.equal((await run(osv())).issues.length, 1, 'a later ordinary release is not an exact security fix');
+  f.write('Cargo.lock', lock(['affected','1.0.0'],['affected','1.0.1']));
+  assert.equal((await run(osv())).issues.length, 1, 'retaining an affected version does not fix it');
+});
