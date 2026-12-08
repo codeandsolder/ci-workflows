@@ -3,7 +3,7 @@
 ## Language-specific quality modules
 
 The shared CI keeps language-neutral orchestration separate from language
-quality checks. [Tracked-source detection](languages/detect.mjs) reads the
+quality checks. [Tracked-source detection](policy-wasm/src/host/language_quality.rs) reads the
 caller's Git index (not the injected CI checkout) and reports which languages
 actually occur. Modules live under `languages/<language>/`; Rust's existing
 `rust-sccache.yml` and strict Rust workflows remain

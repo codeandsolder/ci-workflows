@@ -1,6 +1,11 @@
 //! Native Git/GitHub transport for portable CI policy. This binary executes
 //! Git operations that WASI cannot perform and delegates policy to Wasmer.
+mod git_validation;
 mod health;
+mod language_quality;
+#[cfg(test)]
+#[path = "../../tests/native/fixture.rs"]
+mod test_fixture;
 mod tracker;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -75,7 +80,7 @@ impl Policy {
     }
 }
 
-fn run() -> Result<()> {
+fn run() -> Result<ExitCode> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [runner, module, operation, rest @ ..] = args.as_slice() else {
         return Err("usage: ci-host RUNNER MODULE OPERATION ARGS...".into());
@@ -85,16 +90,39 @@ fn run() -> Result<()> {
         module: PathBuf::from(module).canonicalize()?,
         root: env::current_dir()?.canonicalize()?,
     };
-    if operation == "health" {
-        health::run(&policy, rest)
-    } else {
-        tracker::run(&policy, operation, rest)
+    match operation.as_str() {
+        "health" => health::run(&policy, rest)?,
+        "provider-scope" if rest.is_empty() => git_validation::provider_scope(&policy.root)?,
+        "changed-validation" => {
+            let root = checked(
+                "git",
+                command("git", ["rev-parse", "--show-toplevel"], None)?,
+            )?;
+            let result =
+                git_validation::changed_validation(std::path::Path::new(root.trim_end()), rest);
+            return match result {
+                Ok(code) => Ok(ExitCode::from(code)),
+                Err(error) => {
+                    eprintln!("ci-host: {error}");
+                    Ok(ExitCode::from(2))
+                }
+            };
+        }
+        "detect-languages" => language_quality::detect_cli(&policy.root, rest)?,
+        "run-quality" => {
+            return Ok(ExitCode::from(language_quality::run_cli(
+                &policy.root,
+                rest,
+            )?));
+        }
+        _ => tracker::run(&policy, operation, rest)?,
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("ci-host: {error}");
             ExitCode::FAILURE

@@ -28,9 +28,17 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
-          sparse-checkout: .github/actions/merge-gate
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            policy-wasm/run.sh
+            policy-wasm/wasmer.sh
+            policy-wasm/module.json
+            policy-wasm/module.wasm.gz
       - name: Verify native dependency outcomes
         env:
           NEEDS_JSON: ${{ inputs.needs-json }}
           EXPECTED_RESULTS: ${{ inputs.expected-results }}
-        run: node .github/actions/merge-gate/run.mjs
+        shell: bash
+        run: |
+          jq -cn 'env | {needs: .NEEDS_JSON, expected: .EXPECTED_RESULTS}' |
+            bash policy-wasm/run.sh policy-wasm/module.json merge-gate .

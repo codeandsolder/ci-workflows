@@ -14,4 +14,4 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" oxlint "$RUNNER_TEMP/oxlint"
     - name: Reject JavaScript and TypeScript correctness errors
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/../../../languages/run.mjs" javascript "${{ inputs.manifest }}" "$RUNNER_TEMP/oxlint/oxlint"
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" run-quality javascript "${{ inputs.manifest }}" "$RUNNER_TEMP/oxlint/oxlint"

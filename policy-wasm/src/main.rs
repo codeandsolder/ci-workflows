@@ -6,6 +6,7 @@ mod ci_plan;
 mod clones;
 mod concurrency;
 mod expressions;
+mod merge_gate;
 mod quarantine;
 mod renovate_recheck;
 mod runner_admission;
@@ -30,6 +31,10 @@ use std::{env, error::Error, path::Path, process::ExitCode};
 // filesystem traversal or additional native arguments.
 fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
     match policy {
+        "merge-gate" => {
+            merge_gate::execute()?;
+            return Ok(true);
+        }
         "toolchain" => {
             toolchain::execute()?;
             return Ok(true);
