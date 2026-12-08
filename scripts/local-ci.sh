@@ -443,7 +443,7 @@ local_ci_run_job() {
         quarantine)
             # The local branch-push plan owns the exact comparison SHA.
             [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
-            node "$shared/policy-wasm/quarantine.mjs" "$shared/policy-wasm/module.json" "$base" 72 auto
+            bash "$shared/policy-wasm/host.sh" quarantine "$base" 72 auto
             ;;
         workflow-concurrency)
             resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"

@@ -148,7 +148,7 @@ struct SecurityInput {
     advisories: BTreeMap<String, OsvAdvisory>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct SecurityWorkspace {
     new_lock: bool,
     before: Vec<Package>,
@@ -348,6 +348,139 @@ impl SecurityInput {
     }
 }
 
+#[derive(Deserialize)]
+struct PublicationInput {
+    packages: Vec<Package>,
+    now_ms: i64,
+    hours: u64,
+    responses: BTreeMap<String, serde_json::Value>,
+}
+
+fn publication_record(response: Option<&serde_json::Value>, version: &str) -> serde_json::Value {
+    use serde_json::json;
+    let Some(versions) = response.and_then(|v| v["versions"].as_array()) else {
+        return json!({"kind":"failed","message":response.and_then(|v|v["error"].as_str()).unwrap_or("invalid crates.io response")});
+    };
+    let mut matching = versions.iter().filter(|v| v["num"] == version);
+    let Some(record) = matching.next() else {
+        return json!({"kind":"missing"});
+    };
+    if matching.next().is_some() {
+        return json!({"kind":"failed","message":"duplicate publication version"});
+    }
+    let Some(timestamp) = record["created_at"].as_str() else {
+        return json!({"kind":"missing"});
+    };
+    crate::calendar::timestamp_ms(timestamp).map_or_else(
+        |_| json!({"kind":"failed","message":"invalid publication timestamp"}),
+        |time_ms| json!({"kind":"found","timestamp":timestamp,"time_ms":time_ms}),
+    )
+}
+
+fn publications(input: &PublicationInput) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let mut records = BTreeMap::<&str, BTreeMap<&str, Value>>::new();
+    let mut young = Vec::new();
+    let mut unavailable = false;
+    let cutoff = i128::from(input.now_ms) - i128::from(input.hours) * 3_600_000;
+    for pkg in &input.packages {
+        let publication = publication_record(input.responses.get(&pkg.name), &pkg.version);
+        if publication["kind"] == "found" {
+            if publication["time_ms"]
+                .as_i64()
+                .is_some_and(|time| time <= input.now_ms && i128::from(time) > cutoff)
+            {
+                young.push(pkg);
+            }
+        } else {
+            unavailable = true;
+        }
+        records
+            .entry(&pkg.name)
+            .or_default()
+            .insert(&pkg.version, publication);
+    }
+    json!({"publications":records,"young":young,"metadata_unavailable":unavailable})
+}
+
+#[derive(Deserialize)]
+struct SecurityPlanInput {
+    snapshot: Diff,
+    young: Vec<Package>,
+}
+
+fn security_plan(
+    input: &SecurityPlanInput,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    use serde_json::json;
+    let names: BTreeSet<_> = input.young.iter().map(|pkg| pkg.name.as_str()).collect();
+    let inventory =
+        |path: &str, content: &str| -> Result<Vec<Package>, Box<dyn std::error::Error>> {
+            Ok(
+                registry_packages(&BTreeMap::from([(path.into(), content.into())]))?
+                    .into_iter()
+                    .filter(|pkg| names.contains(pkg.name.as_str()))
+                    .collect(),
+            )
+        };
+    let mut workspaces = Vec::new();
+    for (path, content) in &input.snapshot.after {
+        let old = input.snapshot.before.get(path);
+        let before = if let Some(old) = old {
+            inventory(path, old)?
+        } else {
+            Vec::new()
+        };
+        let after = inventory(path, content)?;
+        if (old.is_none() || !before.is_empty()) && !after.is_empty() {
+            workspaces.push(SecurityWorkspace {
+                new_lock: old.is_none(),
+                before,
+                after,
+            });
+        }
+    }
+    let packages: BTreeSet<_> = workspaces
+        .iter()
+        .flat_map(|w| w.before.iter())
+        .chain(registry_packages(&input.snapshot.after)?.iter())
+        .filter(|pkg| names.contains(pkg.name.as_str()))
+        .map(|pkg| (pkg.name.clone(), pkg.version.clone()))
+        .collect();
+    let fresh_names: BTreeSet<_> = input
+        .young
+        .iter()
+        .filter(|pkg| {
+            workspaces
+                .iter()
+                .any(|w| w.new_lock && w.after.contains(pkg))
+        })
+        .map(|pkg| pkg.name.as_str())
+        .collect();
+    let mut queries:Vec<_>=packages.iter().map(|(name,version)|json!({"package":{"name":name,"ecosystem":"crates.io"},"version":version})).collect();
+    queries.extend(
+        fresh_names
+            .iter()
+            .map(|name| json!({"package":{"name":name,"ecosystem":"crates.io"}})),
+    );
+    Ok(
+        json!({"workspaces":workspaces,"young":input.young,"queries":queries,"packages":packages,"fresh_names":fresh_names}),
+    )
+}
+pub fn transport_plan(operation: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let result = match operation {
+        "quarantine-publications" => {
+            publications(&serde_json::from_reader(std::io::stdin().lock())?)
+        }
+        "quarantine-security-plan" => {
+            security_plan(&serde_json::from_reader(std::io::stdin().lock())?)?
+        }
+        _ => return Err("Unknown quarantine transport policy".into()),
+    };
+    serde_json::to_writer(std::io::stdout().lock(), &result)?;
+    Ok(())
+}
+
 pub fn security() -> Result<(), Box<dyn std::error::Error>> {
     let input: SecurityInput = serde_json::from_reader(std::io::stdin().lock())?;
     serde_json::to_writer(std::io::stdout().lock(), &input.exemptions())?;
@@ -372,6 +505,46 @@ mod tests {
 
     fn lock(name: &str, version: &str, source: &str) -> String {
         format!("[[package]]\nname = {name:?}\nversion = {version:?}\nsource = {source:?}\n")
+    }
+
+    #[test]
+    fn exact_publication_rounding_and_malformed_records() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use serde_json::json;
+        let now = crate::calendar::timestamp_ms("2026-12-08T00:00:00Z")?;
+        let source = "registry+https://github.com/rust-lang/crates.io-index";
+        let input: PublicationInput =
+            serde_json::from_value(json!({"now_ms":now,"hours":72,"packages":[
+                {"name":"crate","version":"1.0.0","source":source},
+                {"name":"crate","version":"1.0.1","source":source},
+                {"name":"crate","version":"1.0.2","source":source},
+                {"name":"crate","version":"1.0.3","source":source},
+                {"name":"crate","version":"1.0.4","source":source}
+            ],"responses":{"crate":{"versions":[
+                {"num":"1.0.0","created_at":"2026-12-05T00:00:00Z"},
+                {"num":"1.0.1","created_at":"2026-12-05T00:00:00.000001Z"},
+                {"num":"1.0.3","created_at":"2026-02-31T00:00:00Z"},
+                {"num":"1.0.4","created_at":"2020-01-01T00:00:00Z"},
+                {"num":"1.0.4","created_at":"2020-01-01T00:00:00Z"}
+            ]}}}))?;
+        let result = publications(&input);
+        assert_eq!(
+            result["young"]
+                .as_array()
+                .ok_or("Missing young versions")?
+                .len(),
+            1
+        );
+        assert_eq!(result["young"][0]["version"], "1.0.1");
+        assert_eq!(
+            result["publications"]["crate"]["1.0.1"]["time_ms"],
+            now - 72 * 3_600_000 + 1
+        );
+        assert_eq!(result["publications"]["crate"]["1.0.2"]["kind"], "missing");
+        assert_eq!(result["publications"]["crate"]["1.0.3"]["kind"], "failed");
+        assert_eq!(result["publications"]["crate"]["1.0.4"]["kind"], "failed");
+        assert_eq!(result["metadata_unavailable"], true);
+        Ok(())
     }
 
     #[test]

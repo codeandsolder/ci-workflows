@@ -1,7 +1,7 @@
 //! Immutable Git source transport for the portable CI planner.
-use super::{Policy, Result, checked, command, tracker::sha};
+use super::{Policy, Result, checked, command, git_read::Checkout, tracker::sha};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{fs, path::Path};
 
 fn git(root: &Path, args: &[&str]) -> Result<String> {
     let output = std::process::Command::new("git")
@@ -10,41 +10,6 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
         .args(args)
         .output()?;
     checked("git", output)
-}
-
-struct Entry<'a> {
-    mode: &'a str,
-    kind: &'a str,
-    object: &'a str,
-    name: &'a str,
-}
-
-fn entries(tree: &str) -> Result<Vec<Entry<'_>>> {
-    tree.split_terminator('\0')
-        .map(|entry| {
-            let (header, name) = entry.split_once('\t').ok_or("Malformed Git tree entry")?;
-            let mut fields = header.split(' ');
-            let mode = fields.next().ok_or("Missing Git mode")?;
-            let kind = fields.next().ok_or("Missing Git type")?;
-            let object = fields.next().ok_or("Missing Git object")?;
-            if fields.next().is_some() || !sha(object) || name.is_empty() {
-                return Err("Malformed Git tree entry".into());
-            }
-            Ok(Entry {
-                mode,
-                kind,
-                object,
-                name,
-            })
-        })
-        .collect()
-}
-
-fn blob(root: &Path, entry: &Entry<'_>) -> Result<String> {
-    if !matches!(entry.mode, "100644" | "100755") || entry.kind != "blob" {
-        return Err(format!("CI input must be a tracked regular file: {}", entry.name).into());
-    }
-    git(root, &["cat-file", "blob", entry.object])
 }
 
 fn immutable_commit(root: &Path, commit: &str) -> Result<()> {
@@ -66,39 +31,26 @@ fn request(root: &Path, base: &str, head: &str, branch: &str) -> Result<Value> {
     immutable_commit(root, head)?;
     git(root, &["check-ref-format", &format!("refs/heads/{branch}")])?;
     git(root, &["merge-base", "--is-ancestor", base, head])?;
-    let tree = git(
-        root,
-        &["ls-tree", "-r", "-z", head, "--", ".github/workflows"],
-    )?;
-    let mut workflows = BTreeMap::new();
-    for entry in entries(&tree)? {
-        let Some(name) = entry.name.strip_prefix(".github/workflows/") else {
-            continue;
-        };
-        if !name.contains('/')
-            && matches!(
-                Path::new(name)
-                    .extension()
-                    .and_then(std::ffi::OsStr::to_str),
-                Some("yml" | "yaml")
-            )
-        {
-            workflows.insert(entry.name, blob(root, &entry)?);
+    let checkout = Checkout::open(root)?;
+    let mut files = checkout.blobs(head, |path| {
+        if matches!(path, "rust-toolchain.toml" | "rust-toolchain") {
+            return true;
         }
-    }
-    if !git(root, &["ls-tree", "-r", "-z", head, "--", "rust-toolchain"])?.is_empty() {
+        path.strip_prefix(".github/workflows/").is_some_and(|name| {
+            !name.contains('/')
+                && matches!(
+                    Path::new(name)
+                        .extension()
+                        .and_then(std::ffi::OsStr::to_str),
+                    Some("yml" | "yaml")
+                )
+        })
+    })?;
+    if files.remove("rust-toolchain").is_some() {
         return Err("use a native rust-toolchain.toml rather than rust-toolchain".into());
     }
-    let tree = git(
-        root,
-        &["ls-tree", "-r", "-z", head, "--", "rust-toolchain.toml"],
-    )?;
-    let toolchain = entries(&tree)?;
-    let manifest = match toolchain.as_slice() {
-        [] => None,
-        [entry] if entry.name == "rust-toolchain.toml" => Some(blob(root, entry)?),
-        _ => return Err("rust-toolchain.toml must be a tracked regular file".into()),
-    };
+    let manifest = files.remove("rust-toolchain.toml");
+    let workflows = files;
     Ok(
         json!({ "base":base, "head":head, "branch":branch, "workflows":workflows, "toolchain_manifest":manifest }),
     )
