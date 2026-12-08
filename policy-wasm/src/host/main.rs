@@ -4,6 +4,7 @@ mod ci_plan;
 mod git_validation;
 mod health;
 mod language_quality;
+mod provider_pin;
 #[cfg(test)]
 #[path = "../../tests/native/fixture.rs"]
 mod test_fixture;
@@ -92,6 +93,7 @@ fn run() -> Result<ExitCode> {
         root: env::current_dir()?.canonicalize()?,
     };
     match operation.as_str() {
+        "verify-provider" if rest.is_empty() => provider_pin::run(&policy)?,
         "ci-plan" => ci_plan::run(&policy, rest)?,
         "health" => health::run(&policy, rest)?,
         "provider-scope" if rest.is_empty() => git_validation::provider_scope(&policy.root)?,

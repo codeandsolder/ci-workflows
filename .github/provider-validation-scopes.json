@@ -63,7 +63,7 @@
     "rust-toolchain.toml",
     "scripts/nightly-toolchain*.sh",
     "scripts/promote-strict-policy.mjs",
-    "scripts/verify-provider-ci*.mjs"
+    "policy-wasm/src/provider_pin.rs"
   ],
   "renovate-policy-check": [
     "renovate.json",
@@ -121,7 +121,7 @@
     ".github/actions/setup-sccache/**",
     ".github/actions/workflow-concurrency-policy/**",
     ".github/scripts/check-runner-routing.cjs",
-    ".github/scripts/test-cross-cache-stats.cjs",
+    ".github/scripts/test-cross-cache-stats.sh",
     ".github/scripts/test-public-cache-key.cjs",
     ".github/workflows/rust-sccache.yml",
     "languages/tools/**",
