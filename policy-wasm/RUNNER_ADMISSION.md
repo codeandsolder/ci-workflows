@@ -7,7 +7,7 @@ runtime or per-repository workflow.
 
 ## Policy boundary
 
-The host adapter scripts/runner-availability.mjs owns only authenticated
+The host adapter policy-wasm/src/host/runner_admission.rs owns only authenticated
 GitHub API requests (workflow runs, resolved job selectors, runner
 registrations), pagination and CLI JSON transport. It never reconstructs
 Actions job labels from YAML or guesses matrix expansion.
@@ -32,7 +32,7 @@ the actual registrations, at most once. That avoids both per-job WASM startup
 costs and unnecessary API permission/rate-limit requirements for ordinary
 GitHub-hosted jobs. No external side effects are performed by the guest.
 
-The shared native bridge in policy-wasm/bridge.mjs is also used by the stable
+The shared native bridge in policy-wasm/src/host/main.rs is also used by the stable
 Rust release-review host. It is limited to process/JSON transport, with no
 independent policy implementation.
 
@@ -40,16 +40,12 @@ independent policy implementation.
 
 The Rust unit tests cover exact hosted-selector families, offline/busy/idle
 selection, case-insensitive matching, missing busy state, malformed input,
-and stable output order. The independent JavaScript test oracle checks the
-complete WASM decision against 300 mixed-label selections in one batch; the
-host tests verify pagination and that hosted-only jobs never require a
-private runner API call.
+and stable output order. The packaged native fixture checks GitHub-resolved selectors, second-page runner registrations, and that hosted-only jobs never require a private runner API call.
 
-The portable CI matrix runs Node tests against both the compiled WASM and
-the packaged release module, on Linux, macOS and Windows, while the normal
+The portable CI suite runs Rust unit tests and the packaged native host against compiled and packaged WASM, while the normal
 shared policy gates retain strict Clippy, reproducible WASM verification and
 the mandatory managed sccache configuration.
 
 The fleet-wide allowlist of first-party/contribution-only repositories remains
-in scripts/fleet-scope.mjs because it is fleet-specific configuration,
+in policy-wasm/src/host/fleet_scope.rs because it is fleet-specific configuration,
 not a generic runner matching rule.

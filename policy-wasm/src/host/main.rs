@@ -3,20 +3,28 @@
 use ci_policy::calendar;
 mod ci_plan;
 mod dependency_scan;
+mod fleet_dependency;
+mod fleet_scope;
 mod git_read;
 mod git_validation;
+mod github;
 mod health;
 mod impact_archive;
 mod impact_driver;
 #[path = "../impact_types.rs"]
 mod impact_types;
 mod language_quality;
+mod native_automerge;
 mod provider_pin;
 mod quarantine;
 mod quarantine_http;
 mod quarantine_snapshot;
+mod reference_glob;
+mod renovate_recheck;
+mod runner_admission;
 mod runner_io;
 mod stable_review;
+mod strict_pin;
 mod suite_driver;
 #[path = "../suite_types.rs"]
 mod suite_types;
@@ -108,6 +116,12 @@ fn run() -> Result<ExitCode> {
         root: env::current_dir()?.canonicalize()?,
     };
     match operation.as_str() {
+        "reference-glob" => reference_glob::run(&policy.root, rest)?,
+        "strict-policy-pin" => strict_pin::run(&policy, rest)?,
+        "fleet-dependency-report" => fleet_dependency::run(&policy, rest)?,
+        "native-automerge" => native_automerge::run(&policy, rest)?,
+        "renovate-recheck" => return Ok(ExitCode::from(renovate_recheck::run(&policy, rest)?)),
+        "runner-availability" => return Ok(ExitCode::from(runner_admission::run(&policy, rest)?)),
         "quarantine" => return Ok(ExitCode::from(quarantine::run(&policy, rest)?)),
         "verify-provider" if rest.is_empty() => provider_pin::run(&policy)?,
         "impact" => impact_driver::run(&policy, rest)?,

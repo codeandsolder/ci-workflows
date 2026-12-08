@@ -123,7 +123,7 @@ pub fn run(policy: &Policy, args: &[String]) -> Result<u8> {
     let mut packages: Vec<Value> = policy.execute("quarantine-diff", &snapshot)?;
     let count = packages.len();
     if count != 0 {
-        let now = quarantine_http::now_ms()?;
+        let now = super::runner_io::now_ms()?;
         let responses = quarantine_http::publications(&packages)?;
         let result: Value = policy.execute(
             "quarantine-publications",

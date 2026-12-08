@@ -18,7 +18,7 @@ deployment-time build is required.
 
 See [portable policy contract](../../policy-wasm/RENOVATE_RECHECK.md).
 
-- Discover nonarchived codeandsolder repositories in the GitHub App installation, excluding contribution-only Anubis and Hayro (shared scripts/fleet-scope.mjs).
+- Discover nonarchived codeandsolder repositories in the GitHub App installation, excluding contribution-only Anubis and Hayro (shared policy-wasm/src/host/fleet_scope.rs).
 - Inspect only open Renovate PRs at the exact current head.
 - Select completed failed GitHub Actions jobs, regardless of caller-facing job name.
 - Require every failed check to have only Cargo quarantine failure steps, with every reported external crate past its minimum age.
@@ -49,11 +49,11 @@ The privileged ExecStartPre invokes the existing root-owned token-minting onesho
 
 ## Verification and operations
 
-    sudo -u sentinelx /usr/bin/node /srv/ci-workflows/scripts/renovate-quarantine-recheck.mjs --repo=codeandsolder/sccache-deduplicated
+    sudo -u sentinelx /usr/bin/bash /srv/ci-workflows/policy-wasm/host.sh renovate-recheck --repo=codeandsolder/sccache-deduplicated
     sudo systemctl start renovate-quarantine-recheck.service
     sudo journalctl -u renovate-quarantine-recheck.service -n 100 --no-pager
     systemctl list-timers renovate-quarantine-recheck.timer
 
-    node --test scripts/renovate-quarantine-recheck*.test.mjs
+    bash scripts/test-fleet-transport.sh
 
 Do not deploy this timer on each runner; this is one fleet controller.

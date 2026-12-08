@@ -3,7 +3,7 @@ use super::{Result, checked, command};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const AGENT: &str = "codeandsolder-ci-release-quarantine/1.0";
@@ -65,11 +65,6 @@ pub fn request(url: &str, body: Option<&Value>, timeout: u64) -> Result<Response
         body,
     })
 }
-pub fn now_ms() -> Result<i64> {
-    Ok(i64::try_from(
-        SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis(),
-    )?)
-}
 
 trait Transport {
     fn clock(&self) -> u64;
@@ -85,7 +80,7 @@ impl Transport for Live {
         u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
     fn wall(&self) -> Result<i64> {
-        now_ms()
+        super::runner_io::now_ms()
     }
     fn sleep(&mut self, ms: u64) {
         std::thread::sleep(Duration::from_millis(ms));

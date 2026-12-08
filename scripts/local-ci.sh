@@ -309,13 +309,7 @@ rust_job() {
         local cache_glob
         cache_glob=$(input reference-input-cache-glob)
         if [[ -n "$cache_glob" ]]; then
-            node --input-type=module -e '
-                import { globSync, statSync } from "node:fs";
-                import { isAbsolute } from "node:path";
-                const pattern = process.argv[1];
-                if (isAbsolute(pattern) || pattern.split("/").includes("..") ||
-                    !globSync(pattern).some(path => statSync(path).isFile())) process.exit(1);
-            ' "$cache_glob" || fail "reference cache glob must match repository files"
+            bash "$shared/policy-wasm/host.sh" reference-glob "$cache_glob" || fail "reference cache glob must match repository files"
         fi
     fi
     local changed_commands=''

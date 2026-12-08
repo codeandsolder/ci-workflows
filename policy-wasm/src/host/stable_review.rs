@@ -6,7 +6,7 @@ const LABEL: &str = "automation:rust-release";
 const MANIFEST: &str = "https://static.rust-lang.org/dist/channel-rust-stable.toml";
 
 fn gh(args: &[&str]) -> Result<String> {
-    checked("gh", command("gh", args, None)?)
+    super::github::gh(args, 90)
 }
 
 fn field<'a>(value: &'a Value, key: &str) -> Result<&'a str> {

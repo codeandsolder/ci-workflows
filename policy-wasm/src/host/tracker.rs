@@ -43,7 +43,7 @@ fn git_input(args: &[&str], input: &[u8]) -> Result<String> {
         .to_owned())
 }
 fn gh(args: &[&str]) -> Result<String> {
-    checked("gh", command("gh", args, None)?)
+    super::github::gh(args, 90)
 }
 fn names(args: &[&str]) -> Result<Vec<String>> {
     Ok(checked("git", command("git", args, None)?)?
