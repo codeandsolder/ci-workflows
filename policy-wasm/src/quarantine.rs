@@ -144,11 +144,13 @@ struct SecurityInput {
     workspaces: Vec<SecurityWorkspace>,
     young: Vec<Package>,
     matches: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    package_matches: BTreeMap<String, Vec<String>>,
     advisories: BTreeMap<String, OsvAdvisory>,
 }
 
 #[derive(Deserialize)]
 struct SecurityWorkspace {
+    new_lock: bool,
     before: Vec<Package>,
     after: Vec<Package>,
 }
@@ -187,6 +189,7 @@ struct OsvRange {
 
 #[derive(Deserialize)]
 struct OsvEvent {
+    introduced: Option<String>,
     fixed: Option<String>,
 }
 
@@ -214,6 +217,65 @@ impl SecurityInput {
         })
     }
 
+    // A first lockfile has no affected predecessor to compare against. Only
+    // accept an exact, published security-fix boundary advertised by OSV,
+    // not arbitrary later releases. All exact-version checks still apply.
+    fn first_lock_fixes(
+        &self,
+        pkg: &Package,
+        version: &semver::Version,
+        workspace: &SecurityWorkspace,
+    ) -> BTreeSet<String> {
+        self.package_matches
+            .get(&pkg.name)
+            .into_iter()
+            .flatten()
+            .filter(|id| {
+                let Some(affected) = self.affected(pkg, id) else {
+                    return false;
+                };
+                if affected
+                    .database_specific
+                    .as_ref()
+                    .and_then(|db| db.informational.as_ref())
+                    .is_some()
+                    || workspace
+                        .after
+                        .iter()
+                        .filter(|other| other.name == pkg.name)
+                        .any(|other| self.ids(other).is_none_or(|ids| ids.contains(id)))
+                {
+                    return false;
+                }
+                affected
+                    .ranges
+                    .iter()
+                    .filter(|range| range.kind == "SEMVER")
+                    .any(|range| {
+                        let mut vulnerable_before = false;
+                        for event in &range.events {
+                            if let Some(introduced) = &event.introduced {
+                                vulnerable_before = introduced == "0"
+                                    || semver::Version::parse(introduced)
+                                        .is_ok_and(|start| start < *version);
+                            }
+                            if let Some(fixed) = &event.fixed {
+                                if vulnerable_before
+                                    && semver::Version::parse(fixed)
+                                        .is_ok_and(|boundary| boundary == *version)
+                                {
+                                    return true;
+                                }
+                                vulnerable_before = false;
+                            }
+                        }
+                        false
+                    })
+            })
+            .cloned()
+            .collect()
+    }
+
     fn exemptions(&self) -> Vec<Exemption> {
         self.young
             .iter()
@@ -236,6 +298,9 @@ impl SecurityInput {
                 for workspace in self.workspaces.iter().filter(|workspace| {
                     workspace.after.contains(pkg) && !workspace.before.contains(pkg)
                 }) {
+                    if workspace.new_lock {
+                        fixed.extend(self.first_lock_fixes(pkg, &new, workspace));
+                    }
                     for old in workspace.before.iter().filter(|old| {
                         old.name == pkg.name
                             && old.source == pkg.source
