@@ -68,6 +68,19 @@
       ],
       "allowedVersions": "/^edge$/",
       "pinDigests": true
+    },
+    {
+      "description": "Preserve the oldest supported Intel macOS runtime qualification baseline",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchFileNames": [
+        ".github/workflows/wasmer-intel-runtime.yml"
+      ],
+      "matchPackageNames": [
+        "macos"
+      ],
+      "enabled": false
     }
   ],
   "customManagers": [

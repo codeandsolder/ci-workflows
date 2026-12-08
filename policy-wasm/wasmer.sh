@@ -3,9 +3,17 @@
 set -euo pipefail
 version=7.6.0
 binary=wasmer
+raw_digest=
+release_base="https://github.com/wasmerio/wasmer/releases/download/v$version"
 case "$(uname -s)/$(uname -m)" in
-    Linux/x86_64) asset=wasmer-linux-amd64.tar.gz; digest=82f7efcd2af16a79498d2edde4ea1b6588440c88e7ec82560feea92f6fd5c417 ;;
+    Linux/x86_64) asset=wasmer-linux-amd64.tar.gz; digest=82f7efcd2af16a79498d2edde4ea1b6588440c88e7ec82560feea92f6fd5c417; raw_digest=74937d90dfa8af66ba7c67e5d8123679ed2c5c59bc77ac9e01de8757330cb2be ;;
     Linux/aarch64|Linux/arm64) asset=wasmer-linux-aarch64.tar.gz; digest=e9371a45b30661c78810119b2a130f76762b52562f5a50881d1096e6eb3f0f10 ;;
+    Darwin/x86_64)
+        asset=wasmer-darwin-x86_64.gz
+        digest=44928887114335865e862de32dd8b441ec35bfceeea672de9c4f66027f691497
+        raw_digest=d16ec7dd35da22cbdac88fd39d95879d856f4b194b2d45fee3576f0c7357ae15
+        release_base="https://github.com/codeandsolder/ci-workflows/releases/download/ci-wasmer-$version-darwin-x86_64-$digest"
+        ;;
     Darwin/arm64) asset=wasmer-darwin-arm64.tar.gz; digest=d3f071b3c09cf0ba847d0a734ee8da50fe37d4c97d2cea36a7230cf93cbe227a ;;
     MINGW*/x86_64|MSYS*/x86_64|CYGWIN*/x86_64)
         asset=wasmer-windows-amd64.tar.gz
@@ -28,8 +36,8 @@ hash() {
 }
 valid() {
     [[ -x "$directory/bin/$binary" ]] || return 1
-    if [[ $asset == wasmer-linux-amd64.tar.gz ]]; then
-        [[ $(hash "$directory/bin/$binary") == 74937d90dfa8af66ba7c67e5d8123679ed2c5c59bc77ac9e01de8757330cb2be ]]
+    if [[ -n $raw_digest ]]; then
+        [[ $(hash "$directory/bin/$binary") == "$raw_digest" ]]
     else
         [[ -s "$directory/verified.sha256" ]] &&
             [[ $(cat "$directory/verified.sha256") == "$digest $(hash "$directory/bin/$binary")" ]]
@@ -40,10 +48,17 @@ if ! valid; then
     trap 'rm -rf -- "$scratch"' EXIT
     curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 300 \
         --proto '=https' --proto-redir '=https' --output "$scratch/archive" \
-        "https://github.com/wasmerio/wasmer/releases/download/v$version/$asset"
+        "$release_base/$asset"
     actual_digest=$(hash "$scratch/archive")
     [[ $actual_digest == "$digest" ]] || { printf 'Wasmer %s checksum mismatch: expected %s, received %s (%s bytes)\n' "$asset" "$digest" "$actual_digest" "$(wc -c < "$scratch/archive")" >&2; exit 2; }
-    tar -xzOf - "bin/$binary" < "$scratch/archive" > "$scratch/$binary"
+    case "$asset" in
+        *.tar.gz) tar -xzOf - "bin/$binary" < "$scratch/archive" > "$scratch/$binary" ;;
+        *.gz) gzip -dc "$scratch/archive" > "$scratch/$binary" ;;
+        *) exit 2 ;;
+    esac
+    if [[ -n $raw_digest ]]; then
+        [[ $(hash "$scratch/$binary") == "$raw_digest" ]] || { echo 'Wasmer binary checksum mismatch' >&2; exit 2; }
+    fi
     chmod 755 "$scratch/$binary"
     actual=$("$scratch/$binary" --version)
     [[ ${actual%$'\r'} == "wasmer $version" ]]
