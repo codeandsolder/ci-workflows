@@ -1,5 +1,5 @@
 mod cache;
-mod calendar;
+use ci_policy::calendar;
 mod cargo_affected;
 mod checklist_labels;
 mod ci_plan;
@@ -96,6 +96,10 @@ fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
         }
         "upstream-outcome" => {
             upstream_outcome::execute()?;
+            return Ok(true);
+        }
+        "quarantine-publications" | "quarantine-security-plan" => {
+            quarantine::transport_plan(policy)?;
             return Ok(true);
         }
         "quarantine-diff" => {

@@ -198,7 +198,7 @@ jobs:
         run: node --test scripts/renovate-quarantine-recheck.integration.test.mjs
       - name: Check baseline Git transport
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
-        run: node --test .github/actions/cargo-release-quarantine/fetch_baseline.test.mjs
+        run: bash .github/actions/cargo-release-quarantine/fetch_baseline.test.sh
       - name: Resolve the checked-out PR merge parent without Git credentials
         id: baseline
         if: ${{ (steps.classify.outputs.portable-policy == 'true') && (github.event_name == 'pull_request') }}
@@ -222,7 +222,7 @@ jobs:
             git -C "$gate" sparse-checkout set --no-cone --stdin
           git -C "$gate" checkout --detach "$(git rev-parse HEAD)"
           test ! -e "$gate/policy-wasm/src"
-          node "$gate/policy-wasm/quarantine.mjs" "$gate/policy-wasm/module.json" HEAD 72 .quarantine-smoke/not-present.lock
+          bash "$gate/policy-wasm/host.sh" quarantine HEAD 72 .quarantine-smoke/not-present.lock
       - name: Create synthetic introduced crates.io entry
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash
