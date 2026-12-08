@@ -31,7 +31,8 @@ case "$(uname -s)" in
         # path rather than allowing MSYS to rewrite the WASI arguments.
         host_root=$(cygpath -aw "$root")
         host_module=$(cygpath -aw "$raw")
-        MSYS2_ARG_CONV_EXCL='*' "$wasmer" run --offline --singlepass \
+        # Upstream's Windows release uses the V8 Wasm backend exclusively.
+        MSYS2_ARG_CONV_EXCL='*' "$wasmer" run --offline \
             --volume "$host_root:$root" "$host_module" -- "$policy" "$root" "$@"
         ;;
     *)
