@@ -35,7 +35,7 @@
     "scripts/test-local-ci-schedule.sh",
     "scripts/renovate-quarantine-recheck*.mjs",
     "scripts/runner-availability*.mjs",
-    "scripts/rust-release-review*.mjs",
+    "scripts/rust-release-review*.sh",
     "scripts/test-local-ci.sh",
     "scripts/native-command-action.sh",
     "scripts/test-native-command-action.sh",
