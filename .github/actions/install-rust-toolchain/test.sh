@@ -41,3 +41,12 @@ while IFS= read -r line; do
         exit 1
     fi
 done < "$TEST_LOG"
+
+# Exercise empty optional arrays on both installed and fresh toolchains.
+: > "$TEST_LOG"
+bash .github/actions/install-rust-toolchain/install.sh nightly-2026-11-23 '' '' false
+[[ $(cat "$TEST_LOG") == $'run nightly-2026-11-23 rustc --version\nrun nightly-2026-11-23 rustc --version' ]]
+rm "$TEST_INSTALLED"
+: > "$TEST_LOG"
+bash .github/actions/install-rust-toolchain/install.sh nightly-2026-11-23 '' '' false
+assert_line 'toolchain install nightly-2026-11-23 --profile minimal --no-self-update' "$TEST_LOG"
