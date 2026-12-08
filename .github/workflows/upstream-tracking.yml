@@ -99,7 +99,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .ci-upstream
           persist-credentials: false
-          sparse-checkout: .github/actions/upstream-tracking
+          sparse-checkout: |
+            .github/actions/install-ci-host
+            policy-wasm
+          sparse-checkout-cone-mode: false
+      - uses: ./.ci-upstream/.github/actions/install-ci-host
       - name: Observe upstream and select a 72-hour-old snapshot
         id: observe
         env:
@@ -121,7 +125,7 @@ jobs:
             test -n "$GENERATED_FILES"
             [[ "$GENERATION_CONTAINER" =~ @sha256:[0-9a-f]{64}$ ]]
           fi
-          node .ci-upstream/.github/actions/upstream-tracking/observe.mjs "$UPSTREAM_REPOSITORY" "$UPSTREAM_BRANCH" "$RELEASE_PREFIX"
+          "$RUNNER_TEMP/ci-host" .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json observe "$UPSTREAM_REPOSITORY" "$UPSTREAM_BRANCH" "$RELEASE_PREFIX"
 
   prepare:
     needs: observe
@@ -145,7 +149,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .ci-upstream
           persist-credentials: false
-          sparse-checkout: .github/actions/upstream-tracking
+          sparse-checkout: |
+            .github/actions/install-ci-host
+            policy-wasm
+          sparse-checkout-cone-mode: false
+      - uses: ./.ci-upstream/.github/actions/install-ci-host
       - name: Construct exact candidate from mature snapshot
         id: prepare
         env:
@@ -156,7 +164,7 @@ jobs:
           WORKFLOW_POLICY: ${{ inputs.workflow-policy }}
           GENERATED_FILES: ${{ inputs.generated-files }}
         run: |
-          node .ci-upstream/.github/actions/upstream-tracking/prepare.mjs "$UPSTREAM_REPOSITORY" "$UPSTREAM_BRANCH" "$UPSTREAM" "$BASE" "$WORKFLOW_POLICY" "$RUNNER_TEMP/candidate.bundle" "$GENERATED_FILES"
+          "$RUNNER_TEMP/ci-host" .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json prepare "$UPSTREAM_REPOSITORY" "$UPSTREAM_BRANCH" "$UPSTREAM" "$BASE" "$WORKFLOW_POLICY" "$RUNNER_TEMP/candidate.bundle" "$GENERATED_FILES"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.prepare.outputs.changed == 'true'
         with:
@@ -216,12 +224,14 @@ jobs:
             .github/actions
             policy-wasm
             rust-toolchain.toml
+      - uses: ./.ci-upstream/.github/actions/install-ci-host
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26"
       - name: Detect tracked Rust source in the exact prepared candidate
         id: rust-source
-        run: node .ci-upstream/.github/actions/upstream-tracking/detect-cargo.mjs "$GITHUB_WORKSPACE" "$GITHUB_OUTPUT"
+        run: |
+          "$RUNNER_TEMP/ci-host" .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json detect-cargo
       - name: Enforce external crate release age before regeneration
         id: quarantine
         if: steps.rust-source.outputs.rust == 'true' || inputs.rust-toolchain != ''
@@ -264,7 +274,7 @@ jobs:
         run: |
           set -euo pipefail
           bash "$RUNNER_TEMP/generate-upstream.sh" "$UPSTREAM" "$BASE"
-          node .ci-upstream/.github/actions/upstream-tracking/generated.mjs commit "$SOURCE" "$BASE" "$GENERATED" "$RUNNER_TEMP/generated.bundle"
+          "$RUNNER_TEMP/ci-host" .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json generated commit "$SOURCE" "$BASE" "$GENERATED" "$RUNNER_TEMP/generated.bundle"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.commit.outputs.head != ''
         with:
@@ -359,10 +369,12 @@ jobs:
             policy-wasm
             rust-toolchain.toml
           sparse-checkout-cone-mode: false
+      - uses: ./.ci-workflows/.github/actions/install-ci-host
       - name: Detect tracked Rust source in the exact generated candidate
         id: rust-source
         if: steps.check.outputs.checked == 'true'
-        run: node .ci-workflows/.github/actions/upstream-tracking/detect-cargo.mjs "$GITHUB_WORKSPACE" "$GITHUB_OUTPUT"
+        run: |
+          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json detect-cargo
       - name: Enforce external crate release age as well
         id: quarantine
         if: steps.check.outputs.checked == 'true' && (steps.rust-source.outputs.rust == 'true' || inputs.rust-toolchain != '')
@@ -470,7 +482,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .ci-upstream
           persist-credentials: false
-          sparse-checkout: .github/actions/upstream-tracking
+          sparse-checkout: |
+            .github/actions/install-ci-host
+            policy-wasm
+          sparse-checkout-cone-mode: false
+      - uses: ./.ci-upstream/.github/actions/install-ci-host
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ inputs.generation-script != '' && 'upstream-generated-candidate' || 'upstream-candidate' }}
@@ -488,10 +504,10 @@ jobs:
           set -euo pipefail
           if [[ -n "$GENERATED_HEAD" ]]; then
             test "$HEAD" = "$GENERATED_HEAD"
-            node .ci-upstream/.github/actions/upstream-tracking/publish.mjs "$TARGET" "$BASE" "$HEAD" "$UPSTREAM" "$RUNNER_TEMP/generated.bundle" "$SOURCE" "$GENERATED_FILES"
+            "$RUNNER_TEMP/ci-host" .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json publish "$TARGET" "$BASE" "$HEAD" "$UPSTREAM" "$RUNNER_TEMP/generated.bundle" "$SOURCE" "$GENERATED_FILES"
           else
             test "$HEAD" = "$SOURCE"
-            node .ci-upstream/.github/actions/upstream-tracking/publish.mjs "$TARGET" "$BASE" "$HEAD" "$UPSTREAM" "$RUNNER_TEMP/candidate.bundle"
+            "$RUNNER_TEMP/ci-host" .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json publish "$TARGET" "$BASE" "$HEAD" "$UPSTREAM" "$RUNNER_TEMP/candidate.bundle"
           fi
 
   release:
@@ -513,7 +529,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .ci-upstream
           persist-credentials: false
-          sparse-checkout: .github/actions/upstream-tracking
+          sparse-checkout: |
+            .github/actions/install-ci-host
+            policy-wasm
+          sparse-checkout-cone-mode: false
+      - uses: ./.ci-upstream/.github/actions/install-ci-host
       - name: Release the validated upstream crate version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -524,7 +544,7 @@ jobs:
           HEAD: ${{ needs.validate.outputs.head }}
           TARGET: ${{ inputs.target-branch }}
         run: |
-          node .ci-upstream/.github/actions/upstream-tracking/releases.mjs publish "$GITHUB_REPOSITORY" "$UPSTREAM_REPOSITORY" "$RELEASE_PREFIX" "$RELEASE_TAG" "$UPSTREAM" "$HEAD" "$TARGET"
+          "$RUNNER_TEMP/ci-host" .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json releases publish "$GITHUB_REPOSITORY" "$UPSTREAM_REPOSITORY" "$RELEASE_PREFIX" "$RELEASE_TAG" "$UPSTREAM" "$HEAD" "$TARGET"
 
   report:
     needs: [observe, prepare, generate, validate, publish, release]
@@ -540,7 +560,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: .ci-upstream
           persist-credentials: false
-          sparse-checkout: .github/actions/upstream-tracking
+          sparse-checkout: |
+            .github/actions/install-ci-host
+            policy-wasm
+          sparse-checkout-cone-mode: false
+      - uses: ./.ci-upstream/.github/actions/install-ci-host
       - name: Maintain tracking and CI-review issues
         env:
           GH_TOKEN: ${{ github.token }}
@@ -587,7 +611,8 @@ jobs:
             issue=$(lookup "$1")
             if [[ -n "$issue" ]]; then gh issue close "$issue" --repo "$repo" --comment "Recovered: $url"; fi
           }
-          outcome=$(node .ci-upstream/.github/actions/upstream-tracking/outcome.mjs)
+          outcome=$(jq -cn 'env | {OBSERVE, PREPARE, GENERATE, VALIDATE, PUBLISH, RELEASE, STATUS, BASE, PREPARE_CHANGED, PREPARED_HEAD, GENERATION_REQUIRED, GENERATE_ELIGIBLE, GENERATED_HEAD, CHECKED, ELIGIBLE, RUST, RUST_TOOLCHAIN, VALIDATED_HEAD, RELEASE_NEEDED} | map_values(. // "")' |
+            "$RUNNER_TEMP/ci-host" .ci-upstream/policy-wasm/run.sh .ci-upstream/policy-wasm/module.json outcome)
           state=$(jq -r .state <<< "$outcome")
           reason=$(jq -r .reason <<< "$outcome")
           if [[ "$DRIFT" == true ]]; then

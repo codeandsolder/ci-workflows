@@ -9,8 +9,8 @@ cd "$here"
 hash() { sha256sum -- "$1" | cut -d ' ' -f1; }
 # The exact source-file inventory is length-independent and sorted, with
 # paths relative to this package. Refuse non-regular source tree entries.
-[[ -z $(find src ! -type d ! -type f -print -quit) ]]
-source_digest=$({ printf '%s\0' Cargo.toml Cargo.lock build.sh; find src -type f -print0; } | LC_ALL=C sort -z | xargs -0 sha256sum -- | sha256sum | cut -d ' ' -f1)
+[[ -z $(find src -path src/host -prune -o ! -type d ! -type f -print -quit) ]]
+source_digest=$({ printf '%s\0' Cargo.toml Cargo.lock build.sh; find src -path src/host -prune -o -type f -print0; } | LC_ALL=C sort -z | xargs -0 sha256sum -- | sha256sum | cut -d ' ' -f1)
 wasmer=$(bash wasmer.sh)
 "$wasmer" validate "$raw" >&2
 wasm_digest=$(hash "$raw")
