@@ -14,6 +14,8 @@ mod runner_admission;
 mod rust_tests;
 mod shell;
 mod stable_review;
+mod suite_plan;
+mod suite_types;
 #[cfg(all(test, not(target_os = "wasi")))]
 #[path = "../tests/native/fixture.rs"]
 mod test_fixture;
@@ -111,6 +113,10 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         return Err("usage: ci-policy concurrency|sccache ROOT [STRICT_REF]".into());
     };
     let root = Path::new(&root);
+    if matches!(policy.as_str(), "strict-suite-plan" | "plain-suite-plan") {
+        suite_plan::execute(root, &policy)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if dispatch_stdin_policy(&policy)? {
         return Ok(ExitCode::SUCCESS);
     }

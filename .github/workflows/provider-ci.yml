@@ -50,7 +50,7 @@ jobs:
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         run: >-
           node --test
-          .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
+          .github/actions/rust-test-impact/*.test.mjs
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
@@ -167,7 +167,7 @@ jobs:
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
           bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           bash policy-wasm/run.sh policy-wasm/module.json concurrency .
-          node --test scripts/plain-test-suites.test.mjs
+          bash scripts/test-suite-drivers.sh
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-native-command-action.sh
           bash scripts/test-local-ci.sh

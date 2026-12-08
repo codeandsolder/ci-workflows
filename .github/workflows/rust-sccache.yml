@@ -271,11 +271,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/rust-test-impact
+            .github/actions/install-ci-host
             languages/tools
             rust-toolchain.toml
             .github/scripts
             scripts
-            .github/actions/rust-strict-suites
             .github/actions/rust-dependency-quality
             .github/actions/native-packages
             .github/actions/workflow-concurrency-policy
@@ -320,6 +320,10 @@ jobs:
             exit 1
           fi
 
+      - name: Install native suite transport
+        if: inputs.strict-suites != '' || inputs.plain-test-suites != ''
+        uses: ./.ci-workflows/.github/actions/install-ci-host
+
       - name: Prepare strict Rust scopes
         if: inputs.strict-suites != ''
         id: strict-plan
@@ -328,7 +332,7 @@ jobs:
           STRICT_SUITES: ${{ inputs.strict-suites }}
         run: |
           set -euo pipefail
-          node .ci-workflows/.github/actions/rust-strict-suites/run.mjs prepare .rust-skills2-gate
+          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites prepare .rust-skills2-gate "$STRICT_SUITES"
           printf 'strict-ref=%s\n' "$(git -C .rust-skills2-gate rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Enforce tracked Python policy once
@@ -411,7 +415,8 @@ jobs:
         env:
           STRICT_SUITES: ${{ inputs.strict-suites }}
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
-        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs dependency-directories .rust-skills2-gate
+        run: |
+          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites dependency-directories .rust-skills2-gate "$STRICT_SUITES"
 
       - name: Start mandatory dependency scan alongside compilation
         id: dependency-scan
@@ -430,7 +435,8 @@ jobs:
         env:
           STRICT_SUITES: ${{ inputs.strict-suites }}
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
-        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs preflight .rust-skills2-gate
+        run: |
+          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites preflight .rust-skills2-gate "$STRICT_SUITES"
 
       - name: Install remaining Rust components and targets
         shell: bash
@@ -568,7 +574,8 @@ jobs:
         env:
           STRICT_SUITES: ${{ inputs.strict-suites }}
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
-        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs preflight .rust-skills2-gate
+        run: |
+          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites preflight .rust-skills2-gate "$STRICT_SUITES"
 
       - name: Enforce all strict Rust lint scopes
         if: inputs.strict-suites != ''
@@ -578,7 +585,8 @@ jobs:
           STRICT_SUITES: ${{ inputs.strict-suites }}
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
           STRICT_PLAN_DIR: ${{ steps.strict-early.outputs.plan-dir || steps.strict-late.outputs.plan-dir }}
-        run: node .ci-workflows/.github/actions/rust-strict-suites/run.mjs compile .rust-skills2-gate
+        run: |
+          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites compile .rust-skills2-gate "$STRICT_SUITES"
 
       - name: Run unified authoritative Rust test suite
         if: inputs.test-suites != '' || inputs.test-phase != 'full'
@@ -605,7 +613,8 @@ jobs:
         shell: bash
         env:
           PLAIN_TEST_SUITES: ${{ inputs.plain-test-suites }}
-        run: node .ci-workflows/scripts/plain-test-suites.mjs "$PLAIN_TEST_SUITES"
+        run: |
+          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json plain-suites "$PLAIN_TEST_SUITES"
 
       - name: Run declared reproducible native action
         if: inputs.native-action-manifest != ''
