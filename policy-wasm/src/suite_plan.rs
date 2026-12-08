@@ -66,34 +66,17 @@ fn name<'a>(names: &mut BTreeSet<&'a str>, value: &'a str) -> Result<()> {
 }
 
 fn directory(root: &Path, value: &str) -> Result<String> {
-    if value.is_empty()
-        || Path::new(value).is_absolute()
-        || value.contains(['\0', '\r', '\n', '\\'])
-        || value.split('/').any(|part| part == "..")
-    {
-        return Err("Suite directory must be repository-relative".into());
-    }
-    let dir = resolve(root, Some(root), value)
-        .filter(|entry| entry.kind == Kind::Directory)
-        .ok_or("Suite directory escapes checkout or does not exist")?;
-    let manifest = resolve(root, Some(&dir.path), "Cargo.toml")
+    let relative = crate::workspace::relative_directory(root, value)?;
+    let dir = root.join(&relative);
+    let manifest = resolve(root, Some(&dir), "Cargo.toml")
         .filter(|entry| entry.kind == Kind::File)
         .ok_or("Suite needs a Cargo.toml inside the checkout")?;
     // Cargo needs the manifest in the selected workspace, not a symlink
     // redirecting to a different project.
-    if manifest.path != dir.path.join("Cargo.toml") {
+    if manifest.path != dir.join("Cargo.toml") {
         return Err("Suite manifest must belong to its selected directory".into());
     }
-    let relative = dir
-        .path
-        .strip_prefix(root)?
-        .to_str()
-        .ok_or("Non-UTF8 suite directory")?;
-    Ok(if relative.is_empty() {
-        dot()
-    } else {
-        relative.to_owned()
-    })
+    Ok(relative)
 }
 
 fn valid_argument(value: &str) -> bool {

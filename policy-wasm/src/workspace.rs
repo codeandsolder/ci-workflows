@@ -155,3 +155,27 @@ mod native_tests {
         Ok(())
     }
 }
+
+/// Canonical repository-relative directory, with no traversal out of the checkout.
+pub fn relative_directory(root: &Path, value: &str) -> Result<String, Box<dyn std::error::Error>> {
+    if value.is_empty()
+        || Path::new(value).is_absolute()
+        || value.contains(['\0', '\r', '\n', '\\'])
+        || value.split('/').any(|part| part == "..")
+    {
+        return Err("Directory must be repository-relative".into());
+    }
+    let dir = resolve(root, Some(root), value)
+        .filter(|entry| entry.kind == Kind::Directory)
+        .ok_or("Directory escapes checkout or does not exist")?;
+    let relative = dir
+        .path
+        .strip_prefix(root)?
+        .to_str()
+        .ok_or("Non-UTF8 directory")?;
+    Ok(if relative.is_empty() {
+        ".".into()
+    } else {
+        relative.to_owned()
+    })
+}
