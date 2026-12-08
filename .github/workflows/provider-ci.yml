@@ -51,8 +51,6 @@ jobs:
           node --test
           scripts/verify-provider-ci.test.mjs
           .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
-      - run: bash scripts/nightly-toolchain.test.sh
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
@@ -391,7 +389,8 @@ jobs:
         run: |
           bash policy-wasm/run.sh policy-wasm/module.json concurrency .
           bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
-          bash scripts/nightly-toolchain.test.sh
+      - name: Resolve the actual quarantined compiler on this runner
+        uses: ./.github/actions/resolve-rust-toolchain
 
   strict-rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@97cb85406fb66ee52ac420c90c1fa590139cc64a # ci-for-ci-security

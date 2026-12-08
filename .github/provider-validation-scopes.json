@@ -40,7 +40,8 @@
     "scripts/test-local-ci.sh",
     "scripts/native-command-action.sh",
     "scripts/test-native-command-action.sh",
-    "scripts/test-policy-wasm.sh"
+    "scripts/test-policy-wasm.sh",
+    "scripts/nightly-toolchain.test.sh"
   ],
   "provider-checks": [
     ".github/actions/actionlint-policy/**",
