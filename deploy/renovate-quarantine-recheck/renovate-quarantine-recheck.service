@@ -20,6 +20,8 @@ PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/srv/ci-workflows
 ProtectHome=true
+CacheDirectory=renovate-quarantine-recheck
+Environment=RUNNER_TEMP=/var/cache/renovate-quarantine-recheck
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true

@@ -15,7 +15,7 @@ shell function/case/array parsing, heredocs, source files without extensions
 or executable bits, multiline shell commands, YAML anchors and merge
 overrides, and CRLF.
 
-`policy-wasm/sccache.test.mjs` executes the actual production Rust/WASI
+`policy-wasm/boundary.test.sh` executes the actual production Rust/WASI
 module against each isolated fixture, compares full sorted diagnostics and
 exit status, and verifies the real checked-in provider workflow inventory.
 The test runs against the freshly compiled binary on Linux and the bundled

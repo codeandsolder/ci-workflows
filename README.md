@@ -240,7 +240,7 @@ invalid PR-target group identity and unsafe mixed-event groups. Pure
 PR-close cleanup, workflow_call-only, release-only and non-PR workflows
 do not require PR supersession. Test fixtures and the provider's own hosted
 check are the frozen, independently derived 56-case WASI fixtures in
-[policy-wasm/concurrency.test.mjs](policy-wasm/concurrency.test.mjs) and
+[policy-wasm/boundary.test.sh](policy-wasm/boundary.test.sh) and
 [policy-wasm/fixtures/concurrency.json](policy-wasm/fixtures/concurrency.json),
 with a standalone gate at .github/workflows/provider-ci.yml.
 No Python runtime is required for workflow cancellation tests.

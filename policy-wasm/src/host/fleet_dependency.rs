@@ -12,10 +12,10 @@ use std::{
 
 const PREFIX: &str = "rust-dependency-health-*";
 fn object(value: Value) -> Result<serde_json::Map<String, Value>> {
-    value
-        .as_object()
-        .cloned()
-        .ok_or_else(|| "Expected report object".into())
+    match value {
+        Value::Object(object) => Ok(object),
+        _ => Err("Expected report object".into()),
+    }
 }
 fn combine(mut left: Value, right: Value) -> Result<Value> {
     left.as_object_mut()

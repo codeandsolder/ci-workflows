@@ -14,11 +14,11 @@ struct Input {
 }
 fn pin<'a>(content: &'a str, pattern: &regex::Regex) -> Result<&'a str> {
     let mut matches = pattern.captures_iter(content);
-    let matched = matches.next().ok_or("Missing strict policy pin")?;
+    let capture = matches.next().ok_or("Missing strict policy pin")?;
     if matches.next().is_some() {
         return Err("Expected exactly one strict policy pin".into());
     }
-    Ok(matched
+    Ok(capture
         .get(2)
         .ok_or("Missing strict policy revision")?
         .as_str())

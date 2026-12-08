@@ -52,7 +52,7 @@ fn groups(runs: &[Value], artifacts: &[Value], branch: Option<&str>) -> Result<V
         )?;
         ordered.push((timestamp, run));
     }
-    ordered.sort_by(|a, b| b.0.cmp(&a.0));
+    ordered.sort_by_key(|a| std::cmp::Reverse(a.0));
     let mut keys = BTreeMap::new();
     let mut result: Vec<Vec<Value>> = Vec::new();
     for (_, run) in ordered {
@@ -352,10 +352,15 @@ mod tests {
         let prefix = "strict / rust\tUNKNOWN STEP\t2026-11-28T07:01:00Z ";
         let log = format!(
             "{prefix}/tmp/results.json\n{prefix}{good}\n{prefix}/tmp/fuzz/results.json\n{}",
-            serde_json::to_string_pretty(&empty)?
-                .lines()
-                .map(|line| format!("{prefix}{line}\n"))
-                .collect::<String>()
+            serde_json::to_string_pretty(&empty)?.lines().fold(
+                String::new(),
+                |mut output, line| {
+                    output.push_str(prefix);
+                    output.push_str(line);
+                    output.push('\n');
+                    output
+                }
+            )
         );
         let values = log_reports(&log)?;
         assert_eq!(values.len(), 2);
