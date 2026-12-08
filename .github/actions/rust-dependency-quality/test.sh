@@ -74,16 +74,16 @@ run finish "$state" true
 jq -e '.status == "success"' "$state/report/run-status.json"
 jq -e 'map(.directory) == ["a","b"]' "$state/report/index.json"
 jq -e '.installed and .anointInstalled and .present and (.audit.failed or .unused.failed or .anoint.failed | not) and (.unused.findings | map(.dependency)) == ["local_helper"]' "$state/report/workspace-0/results.json"
-rg -q 'Rust dependency health' "$GITHUB_STEP_SUMMARY"
+jq -eRs 'contains("Rust dependency health")' "$GITHUB_STEP_SUMMARY" >/dev/null
 run finish "$state" false
 state=''
 start
 pid=$(cat "$SCAN_PID")
 run finish "$state" false
 [[ ! -e $state && ! -e $GITHUB_STEP_SUMMARY ]]
-rg -q '^report-root=' "$GITHUB_OUTPUT" && exit 1
+jq -eRs 'split("\n") | any(startswith("report-root="))' "$GITHUB_OUTPUT" >/dev/null && exit 1
 if [[ -r /proc/$pid/cmdline ]]; then
-    tr '\0' '\n' < "/proc/$pid/cmdline" | rg -q "$scratch/bin/cargo-deny" && exit 1
+    jq -eRs --arg scanner "$scratch/bin/cargo-deny" 'contains($scanner)' "/proc/$pid/cmdline" >/dev/null && exit 1
 fi
 state=''
 jq '.packages[0].dependency_suggestions += [{"kind":"CapabilityOverlap","current":"wreq+reqwest","recommended":"wreq","reason":"overlap","impact":"Medium"}]' "$SCAN_ANOINT_JSON" > "$scratch/conflict"
