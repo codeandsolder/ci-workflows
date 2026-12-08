@@ -93,7 +93,7 @@ release actionlint rhysd/actionlint v1.7.12 8aca8db96f1b94770f1b0d72b6dddcb1ebb8
 release cross cross-rs/cross v0.2.5 a486cefa6cb486971b97be321ea9dfc2e90c1979550295314a368f53fab6d588 'cross-x86_64-unknown-linux-musl.tar.gz' cross cross-util
 release cargo-nextest nextest-rs/nextest cargo-nextest-0.9.152 d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a '{tag}-x86_64-unknown-linux-gnu.tar.gz' cargo-nextest
 release cargo-llvm-cov taiki-e/cargo-llvm-cov v0.9.4 d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482 'cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz' cargo-llvm-cov
-release doppelscan CMaintz/doppelscan v0.9.0 e5d5abd63abfb74dddfc52d60d58144f402218aa49b3b6b6e610d1e3171f355f 'doppelscan-{tag}-x86_64-unknown-linux-gnu.tar.gz' doppelscan
+release doppelscan CMaintz/doppelscan v0.10.0 75a52509dadd6438bc404c77284b979adaed40d831ecff3b81cb8d4f99632937 'doppelscan-{tag}-x86_64-unknown-linux-gnu.tar.gz' doppelscan
 release cargo-deny EmbarkStudios/cargo-deny 0.20.2 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f 'cargo-deny-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-deny
 release cargo-machete bnjbvr/cargo-machete v0.10.1 785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5 'cargo-machete-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-machete
 git_tool cargo-anoint https://github.com/codeandsolder/cargo-anoint.git ci-tool-source 682b1aeafc278d721beb5570312d4b0876849881
