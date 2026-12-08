@@ -19,7 +19,6 @@
     ".github/actions/pr-checklist-labels/**",
     ".github/actions/resolve-rust-toolchain/**",
     ".github/actions/rust-ci-sccache-policy/**",
-    ".github/actions/rust-strict-suites/**",
     ".github/actions/setup-sccache/**",
     ".github/workflows/cargo-release-quarantine.yml",
     ".github/workflows/rust-release-review*.yml",
@@ -31,16 +30,17 @@
     "scripts/fleet-scope.mjs",
     "scripts/local-ci.sh",
     "scripts/local-ci-schedule.sh",
-    "scripts/plain-test-suites*.mjs",
+    "scripts/test-suite-drivers.sh",
     "scripts/run-plain-test-suite.sh",
     "scripts/test-local-ci-schedule.sh",
     "scripts/renovate-quarantine-recheck*.mjs",
     "scripts/runner-availability*.mjs",
-    "scripts/rust-release-review*.mjs",
+    "scripts/rust-release-review*.sh",
     "scripts/test-local-ci.sh",
     "scripts/native-command-action.sh",
     "scripts/test-native-command-action.sh",
-    "scripts/test-policy-wasm.sh"
+    "scripts/test-policy-wasm.sh",
+    "scripts/nightly-toolchain.test.sh"
   ],
   "provider-checks": [
     ".github/actions/actionlint-policy/**",
@@ -49,7 +49,6 @@
     ".github/actions/native-packages/**",
     ".github/actions/resolve-rust-toolchain/**",
     ".github/actions/rust-ci-sccache-policy/**",
-    ".github/actions/rust-strict-suites/**",
     ".github/actions/rust-test-impact/**",
     ".github/actions/setup-sccache/**",
     ".github/actions/workflow-concurrency-policy/**",
@@ -60,9 +59,9 @@
     "languages/wgsl/Cargo.*",
     "policy-wasm/**",
     "rust-toolchain.toml",
-    "scripts/nightly-toolchain*.mjs",
+    "scripts/nightly-toolchain*.sh",
     "scripts/promote-strict-policy.mjs",
-    "scripts/verify-provider-ci*.mjs"
+    "policy-wasm/src/provider_pin.rs"
   ],
   "renovate-policy-check": [
     "renovate.json",
@@ -87,7 +86,6 @@
     ".github/actions/resolve-rust-toolchain/**",
     ".github/actions/rust-ci-sccache-policy/**",
     ".github/actions/rust-dependency-quality/**",
-    ".github/actions/rust-strict-suites/**",
     ".github/actions/rust-test-impact/**",
     ".github/actions/setup-sccache/**",
     ".github/actions/workflow-concurrency-policy/**",
@@ -101,7 +99,11 @@
     "policy-wasm/src/toolchain.rs",
     "policy-wasm/src/cache.rs",
     "policy-wasm/src/quarantine.rs",
-    "policy-wasm/src/host/git_validation.rs"
+    "policy-wasm/src/host/git_validation.rs",
+    "policy-wasm/toolchain.sh",
+    "policy-wasm/host.sh",
+    "policy-wasm/host.json",
+    "policy-wasm/host-linux-x86_64.gz"
   ],
   "sccache-smoke": [
     ".github/actions/cargo-release-quarantine/**",
@@ -111,12 +113,11 @@
     ".github/actions/resolve-rust-toolchain/**",
     ".github/actions/rust-ci-sccache-policy/**",
     ".github/actions/rust-dependency-quality/**",
-    ".github/actions/rust-strict-suites/**",
     ".github/actions/rust-test-impact/**",
     ".github/actions/setup-sccache/**",
     ".github/actions/workflow-concurrency-policy/**",
     ".github/scripts/check-runner-routing.cjs",
-    ".github/scripts/test-cross-cache-stats.cjs",
+    ".github/scripts/test-cross-cache-stats.sh",
     ".github/scripts/test-public-cache-key.cjs",
     ".github/workflows/rust-sccache.yml",
     "languages/tools/**",
@@ -128,7 +129,11 @@
     "policy-wasm/src/toolchain.rs",
     "policy-wasm/src/cache.rs",
     "policy-wasm/src/quarantine.rs",
-    "policy-wasm/src/host/git_validation.rs"
+    "policy-wasm/src/host/git_validation.rs",
+    "policy-wasm/toolchain.sh",
+    "policy-wasm/host.sh",
+    "policy-wasm/host.json",
+    "policy-wasm/host-linux-x86_64.gz"
   ],
   "source-quality-smoke": [
     ".github/actions/detect-languages/**",
@@ -145,7 +150,10 @@
     "policy-wasm/src/host/language_quality.rs",
     "policy-wasm/host.sh",
     "policy-wasm/install-host.sh",
-    "policy-wasm/host*"
+    "policy-wasm/host*",
+    "policy-wasm/toolchain.sh",
+    "policy-wasm/host.json",
+    "policy-wasm/host-linux-x86_64.gz"
   ],
   "upstream-tracking-test": [
     ".github/actions/upstream-tracking/**",
@@ -157,5 +165,14 @@
     "policy-wasm/build-host.sh",
     "policy-wasm/package-host.sh",
     "policy-wasm/install-host.sh"
+  ],
+  "portable-runtime-smoke": [
+    "policy-wasm/wasmer.sh",
+    "policy-wasm/run.sh",
+    "policy-wasm/toolchain.sh",
+    "scripts/nightly-toolchain.test.sh",
+    "policy-wasm/module.json",
+    "policy-wasm/module.wasm.gz",
+    ".github/workflows/provider-ci.yml"
   ]
 }

@@ -1,8 +1,14 @@
 //! Native Git/GitHub transport for portable CI policy. This binary executes
 //! Git operations that WASI cannot perform and delegates policy to Wasmer.
+mod ci_plan;
 mod git_validation;
 mod health;
 mod language_quality;
+mod provider_pin;
+mod stable_review;
+mod suite_driver;
+#[path = "../suite_types.rs"]
+mod suite_types;
 #[cfg(test)]
 #[path = "../../tests/native/fixture.rs"]
 mod test_fixture;
@@ -91,6 +97,11 @@ fn run() -> Result<ExitCode> {
         root: env::current_dir()?.canonicalize()?,
     };
     match operation.as_str() {
+        "verify-provider" if rest.is_empty() => provider_pin::run(&policy)?,
+        "stable-release-review" => stable_review::run(&policy, rest)?,
+        "strict-suites" => suite_driver::strict(&policy, rest)?,
+        "plain-suites" => suite_driver::plain(&policy, rest)?,
+        "ci-plan" => ci_plan::run(&policy, rest)?,
         "health" => health::run(&policy, rest)?,
         "provider-scope" if rest.is_empty() => git_validation::provider_scope(&policy.root)?,
         "changed-validation" => {

@@ -23,6 +23,7 @@ jobs:
     outputs:
       clone-regression-smoke: ${{ steps.classify.outputs.clone-regression-smoke }}
       portable-policy: ${{ steps.classify.outputs.portable-policy }}
+      portable-runtime-smoke: ${{ steps.classify.outputs.portable-runtime-smoke }}
       provider-checks: ${{ steps.classify.outputs.provider-checks }}
       renovate-policy-check: ${{ steps.classify.outputs.renovate-policy-check }}
       rust-dependency-quality-smoke: ${{ steps.classify.outputs.rust-dependency-quality-smoke }}
@@ -35,9 +36,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the quarantined provider revision
-        run: node scripts/verify-provider-ci.mjs
       - uses: ./.github/actions/install-ci-host
+      - name: Verify the quarantined provider revision
+        run: |
+          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json verify-provider
       - name: Determine required suites
         id: classify
         run: |
@@ -48,9 +50,7 @@ jobs:
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         run: >-
           node --test
-          scripts/nightly-toolchain.test.mjs scripts/verify-provider-ci.test.mjs
-          languages/wgsl/compiler.test.mjs
-          .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
+          .github/actions/rust-test-impact/*.test.mjs
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
@@ -93,7 +93,6 @@ jobs:
         run: |
           node .github/scripts/check-runner-routing.cjs
           node .github/scripts/test-public-cache-key.cjs
-          node .github/scripts/test-cross-cache-stats.cjs
       - name: Isolate the candidate compiler cache daemon
         if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true') }}
         run: echo "SCCACHE_SERVER_UDS=$RUNNER_TEMP/ci-compiler-sccache.sock" >> "$GITHUB_ENV"
@@ -113,6 +112,9 @@ jobs:
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
           rustflags: ""
+      - name: Verify sccache statistics and cross-container aggregation
+        if: ${{ steps.classify.outputs.sccache-smoke == 'true' }}
+        run: bash .github/scripts/test-cross-cache-stats.sh
       - name: Verify the native transport bundle against the compiler output
         if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
         run: |
@@ -165,7 +167,7 @@ jobs:
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
           bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           bash policy-wasm/run.sh policy-wasm/module.json concurrency .
-          node --test scripts/plain-test-suites.test.mjs
+          bash scripts/test-suite-drivers.sh
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-native-command-action.sh
           bash scripts/test-local-ci.sh
@@ -369,6 +371,28 @@ jobs:
       - name: Finalize mandatory sccache
         if: always()
         uses: ./.github/actions/finalize-sccache
+
+  portable-runtime:
+    name: Wasmer runtime (${{ matrix.os }})
+    needs: selection
+    if: needs.selection.outputs.portable-runtime-smoke == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Execute bundled policy and compiler transport
+        shell: bash
+        run: |
+          bash policy-wasm/run.sh policy-wasm/module.json concurrency .
+          bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
+      - name: Resolve the actual quarantined compiler on this runner
+        uses: ./.github/actions/resolve-rust-toolchain
 
   strict-rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@97cb85406fb66ee52ac420c90c1fa590139cc64a # ci-for-ci-security
@@ -620,7 +644,7 @@ jobs:
 
   terminal:
     name: Provider CI
-    needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle]
+    needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle, portable-runtime]
     if: ${{ always() }}
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
@@ -629,6 +653,7 @@ jobs:
         [
           ["selection","success"],
           ["tool-bundle","success"],
+          ["portable-runtime","${{ (needs.selection.outputs.portable-runtime-smoke == 'false') && 'skipped' || 'success' }}"],
           ["strict-rust","success"],
           ["clone-gate","${{ github.event_name == 'workflow_dispatch' && 'skipped' || 'success' }}"],
           ["renovate-validator","${{ (needs.selection.outputs.renovate-policy-check == 'false') && 'skipped' || 'success' }}"],
