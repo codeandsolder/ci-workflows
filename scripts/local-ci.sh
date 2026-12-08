@@ -108,12 +108,12 @@ quality_tool() {
     bash "$shared/languages/tools/install.sh" "$tool" "$scratch/tools/$ref/$tool"
 }
 dependencies() {
-    local directories=$1 dep="$shared/.github/actions/rust-dependency-quality" binary deny machete
+    local directories=$1 binary deny machete
     binary=$(quality_tool cargo-anoint)
     deny=$(quality_tool cargo-deny)
     machete=$(quality_tool cargo-machete)
     PATH="$(dirname "$deny"):$(dirname "$machete"):$PATH" DEPENDENCY_SCANNERS_INSTALLED=success \
-        DEPENDENCY_DIRECTORIES="$directories" DEPENDENCY_ANOINT_BINARY="$binary" node "$dep/run.mjs"
+        DEPENDENCY_DIRECTORIES="$directories" DEPENDENCY_ANOINT_BINARY="$binary" bash "$shared/policy-wasm/host.sh" dependency-scan run
 }
 metadata_dependencies() (
     local channel

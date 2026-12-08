@@ -5,6 +5,7 @@ mod checklist_labels;
 mod ci_plan;
 mod clones;
 mod concurrency;
+mod dependency_report;
 mod expressions;
 mod merge_gate;
 mod provider_pin;
@@ -115,6 +116,13 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     let root = Path::new(&root);
     if matches!(policy.as_str(), "strict-suite-plan" | "plain-suite-plan") {
         suite_plan::execute(root, &policy)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(
+        policy.as_str(),
+        "dependency-directories" | "dependency-report"
+    ) {
+        dependency_report::execute(root, &policy)?;
         return Ok(ExitCode::SUCCESS);
     }
     if dispatch_stdin_policy(&policy)? {

@@ -75,6 +75,9 @@
     "languages/tools/**"
   ],
   "rust-dependency-quality-smoke": [
+    "policy-wasm/src/dependency_report.rs",
+    "policy-wasm/src/host/dependency_scan.rs",
+    ".github/workflows/rust-dependency-gate.yml",
     ".github/actions/rust-dependency-quality/**",
     "languages/tools/**"
   ],
