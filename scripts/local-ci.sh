@@ -248,7 +248,7 @@ strict_scope_compile() {
 # implementation. Keep only the baseline DB and installed tools in the
 # repository's Git common directory; the campaign owns build lifetime.
 test_suite_job() {
-    local driver="$shared/.github/actions/rust-test-impact/suite.mjs" output paths binary plan path store directory status=0
+    local driver="$shared/policy-wasm/host.sh" output paths binary plan path store directory status=0
     store="$(git rev-parse --path-format=absolute --git-common-dir)/ci-workflows-test-impact"
     mkdir -p "$store"
     (
@@ -256,19 +256,19 @@ test_suite_job() {
         bash "$shared/.github/actions/install-rust-toolchain/install.sh" "$RUSTUP_TOOLCHAIN" llvm-tools-preview "" false
         output=$(mktemp "$scratch/test-suite-output.XXXXXXXX")
         paths=$(mktemp "$scratch/test-suite-paths.XXXXXXXX")
-        GITHUB_OUTPUT="$output" TEST_SUITES="$1" TEST_PHASE=full node "$driver" prepare "$store/baselines"
+        GITHUB_OUTPUT="$output" TEST_SUITES="$1" TEST_PHASE=full bash "$driver" impact prepare "$store/baselines"
         plan=$(sed -n 's/^plan=//p' "$output")
         [[ -f "$plan" ]] || fail "missing test-suite plan"
         binary=$(bash "$shared/languages/tools/install.sh" cargo-nextest "$store/tools/nextest")
         directory=$(dirname "$binary")
         export PATH="$directory:$PATH"
-        GITHUB_PATH="$paths" TEST_PHASE=full node "$driver" install "$store/tools/collector"
+        GITHUB_PATH="$paths" TEST_PHASE=full bash "$driver" impact install "$store/tools/collector"
         while IFS= read -r path; do
             [[ -d "$path" ]] || fail "invalid collector installation path"
             export PATH="$path:$PATH"
         done <"$paths"
-        TEST_SUITE_PLAN="$plan" node "$driver" execute || status=$?
-        TEST_SUITE_PLAN="$plan" node "$driver" summarize || echo "local CI: advisory coverage summary unavailable" >&2
+        TEST_SUITE_PLAN="$plan" bash "$driver" impact execute || status=$?
+        TEST_SUITE_PLAN="$plan" bash "$driver" impact summarize || echo "local CI: advisory coverage summary unavailable" >&2
         return "$status"
     ) 9>"$store/lock"
 }
@@ -443,7 +443,7 @@ local_ci_run_job() {
         quarantine)
             # The local branch-push plan owns the exact comparison SHA.
             [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
-            node "$shared/policy-wasm/quarantine.mjs" "$shared/policy-wasm/module.json" "$base" 72 auto
+            bash "$shared/policy-wasm/host.sh" quarantine "$base" 72 auto
             ;;
         workflow-concurrency)
             resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"

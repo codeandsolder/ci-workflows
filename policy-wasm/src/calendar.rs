@@ -45,8 +45,11 @@ fn decimal(capture: &regex::Captures<'_>, index: usize) -> Result<i64, Box<dyn E
         .parse()?)
 }
 
-// Convert an exact RFC3339 timestamp to the *earliest safe integral ms*.
-// Round sub-millisecond publication fractions upward to never release early.
+/// Convert an exact RFC3339 timestamp to the *earliest safe integral ms*.
+/// Round sub-millisecond publication fractions upward to never release early.
+///
+/// # Errors
+/// Invalid or out-of-range calendar, clock or timezone fields.
 pub fn timestamp_ms(input: &str) -> Result<i64, Box<dyn Error>> {
     let pattern = Regex::new(
         r"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})$",
@@ -98,6 +101,10 @@ pub fn timestamp_ms(input: &str) -> Result<i64, Box<dyn Error>> {
         .ok_or_else(|| "publication timestamp out of supported range".into())
 }
 
+/// Convert an ISO date to UTC midnight in milliseconds.
+///
+/// # Errors
+/// Invalid Gregorian calendar date.
 pub fn date_ms(date: &str) -> Result<i64, Box<dyn Error>> {
     let pattern = Regex::new(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})$")?;
     let caps = pattern.captures(date).ok_or("invalid ISO calendar date")?;
@@ -105,6 +112,9 @@ pub fn date_ms(date: &str) -> Result<i64, Box<dyn Error>> {
 }
 
 /// Canonical IMF-fixdate Last-Modified header, including the weekday.
+///
+/// # Errors
+/// Invalid header, calendar, clock or inconsistent weekday.
 pub fn http_date_ms(date: &str) -> Result<i64, Box<dyn Error>> {
     let pattern = Regex::new(
         r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([0-9]{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) GMT$",
