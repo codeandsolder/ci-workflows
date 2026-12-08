@@ -5,6 +5,9 @@ mod git_validation;
 mod health;
 mod language_quality;
 mod provider_pin;
+mod suite_driver;
+#[path = "../suite_types.rs"]
+mod suite_types;
 #[cfg(test)]
 #[path = "../../tests/native/fixture.rs"]
 mod test_fixture;
@@ -94,6 +97,8 @@ fn run() -> Result<ExitCode> {
     };
     match operation.as_str() {
         "verify-provider" if rest.is_empty() => provider_pin::run(&policy)?,
+        "strict-suites" => suite_driver::strict(&policy, rest)?,
+        "plain-suites" => suite_driver::plain(&policy, rest)?,
         "ci-plan" => ci_plan::run(&policy, rest)?,
         "health" => health::run(&policy, rest)?,
         "provider-scope" if rest.is_empty() => git_validation::provider_scope(&policy.root)?,
