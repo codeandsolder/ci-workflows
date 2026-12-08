@@ -46,11 +46,10 @@ jobs:
           "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json provider-scope
       - run: node scripts/promote-strict-policy.mjs
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-      - name: Test provider policies and language runners
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-        run: >-
-          node --test
-          .github/actions/rust-test-impact/*.test.mjs
+      - name: Test packaged authoritative test driver
+        if: ${{ steps.classify.outputs.rust-test-impact-smoke == 'true' }}
+        shell: bash
+        run: bash .github/actions/rust-test-impact/test.sh
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
@@ -501,23 +500,15 @@ jobs:
             test -s "$RUNNER_TEMP/coverage/$scope/coverage.json"
             test -s "$RUNNER_TEMP/impact/$scope/comparison.json"
           done
-          node - "$RUNNER_TEMP" <<'JS2'
-          const fs = require('node:fs');
-          const assert = require('node:assert/strict');
-          const root = process.argv[2];
-          for (const scope of ['continuous', 'smoke']) {
-            const coverage = root + '/coverage/' + scope + '/';
-            assert.equal(JSON.parse(fs.readFileSync(coverage + 'status.json', 'utf8')).status, 'success');
-            const report = JSON.parse(fs.readFileSync(coverage + 'coverage.json', 'utf8'));
-            const lines = report.data?.[0]?.totals?.lines;
-            assert(lines && lines.count > 0 && lines.covered > 0, 'Expected measured source lines for ' + scope);
-            const comparison = JSON.parse(fs.readFileSync(root + '/impact/' + scope + '/comparison.json', 'utf8'));
-            assert.equal(comparison.failed, 0);
-            assert(comparison.total > 0, 'Expected executed tests for ' + scope);
-            assert.equal(comparison.total, scope === 'smoke' ? 1 : 2);
-            console.log(scope + ': ' + comparison.total + ' tests; ' + lines.covered + '/' + lines.count + ' lines covered');
-          }
-          JS2
+          for scope in continuous smoke; do
+            coverage="$RUNNER_TEMP/coverage/$scope"
+            impact="$RUNNER_TEMP/impact/$scope"
+            jq -e '.status == "success"' "$coverage/status.json"
+            jq -e '.data[0].totals.lines | .count > 0 and .covered > 0' "$coverage/coverage.json"
+            expected=2
+            if [[ "$scope" == smoke ]]; then expected=1; fi
+            jq -e --argjson expected "$expected" '.failed == 0 and .total == $expected' "$impact/comparison.json"
+          done
 
   cross-container:
     if: ${{ needs.selection.outputs.sccache-smoke == 'true' }}

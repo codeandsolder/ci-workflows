@@ -43,6 +43,9 @@
     "scripts/nightly-toolchain.test.sh"
   ],
   "provider-checks": [
+    "policy-wasm/src/impact_*.rs",
+    "policy-wasm/src/host/impact_*.rs",
+    "policy-wasm/src/host/runner_io.rs",
     ".github/actions/actionlint-policy/**",
     ".github/actions/finalize-sccache/**",
     ".github/actions/install-rust-toolchain/**",
@@ -82,6 +85,9 @@
     "languages/tools/**"
   ],
   "rust-test-impact-smoke": [
+    "policy-wasm/src/impact_*.rs",
+    "policy-wasm/src/host/impact_*.rs",
+    "policy-wasm/src/host/runner_io.rs",
     ".github/actions/cargo-release-quarantine/**",
     ".github/actions/finalize-sccache/**",
     ".github/actions/install-rust-toolchain/**",

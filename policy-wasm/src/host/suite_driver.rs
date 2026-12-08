@@ -1,31 +1,16 @@
 //! Execute only guest-validated suites. All process and runner I/O is native.
-use super::{Policy, Result, checked};
+use super::{Policy, Result, checked, runner_io::output};
 use crate::suite_types::{PlainScope, StrictScope};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
-    io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
 fn setting(name: &str) -> Result<String> {
     Ok(env::var(name)?)
-}
-
-fn output(name: &str, value: &str) -> Result<()> {
-    if value.contains(['\r', '\n']) {
-        return Err("Multiline runner output rejected".into());
-    }
-    writeln!(
-        fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(setting("GITHUB_OUTPUT")?)?,
-        "{name}={value}"
-    )?;
-    Ok(())
 }
 
 fn within(root: &Path, path: &Path) -> Result<PathBuf> {

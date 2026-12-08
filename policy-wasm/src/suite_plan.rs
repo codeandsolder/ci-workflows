@@ -51,15 +51,8 @@ struct PlainInput {
     doctests: Option<Vec<String>>,
 }
 
-fn name<'a>(names: &mut BTreeSet<&'a str>, value: &'a str) -> Result<()> {
-    if value.is_empty()
-        || value.len() > 64
-        || !value.as_bytes()[0].is_ascii_alphanumeric()
-        || !value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        || !names.insert(value)
-    {
+pub fn name<'a>(names: &mut BTreeSet<&'a str>, value: &'a str) -> Result<()> {
+    if !crate::suite_types::valid_name(value) || !names.insert(value) {
         return Err("Suite names must be unique filesystem-safe identifiers".into());
     }
     Ok(())

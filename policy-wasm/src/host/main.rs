@@ -4,8 +4,13 @@ mod ci_plan;
 mod dependency_scan;
 mod git_validation;
 mod health;
+mod impact_archive;
+mod impact_driver;
+#[path = "../impact_types.rs"]
+mod impact_types;
 mod language_quality;
 mod provider_pin;
+mod runner_io;
 mod stable_review;
 mod suite_driver;
 #[path = "../suite_types.rs"]
@@ -99,6 +104,7 @@ fn run() -> Result<ExitCode> {
     };
     match operation.as_str() {
         "verify-provider" if rest.is_empty() => provider_pin::run(&policy)?,
+        "impact" => impact_driver::run(&policy, rest)?,
         "dependency-scan" => dependency_scan::run(&policy, rest)?,
         "stable-release-review" => stable_review::run(&policy, rest)?,
         "strict-suites" => suite_driver::strict(&policy, rest)?,

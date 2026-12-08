@@ -1,6 +1,9 @@
 //! Native scanner processes and artifact transport. WASI owns selection,
 //! report interpretation and the mandatory consolidation decision.
-use super::{Policy, Result, checked};
+use super::{
+    Policy, Result, checked,
+    runner_io::{append, output, read_json, write_json},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -50,33 +53,6 @@ fn scan(binary: &str, args: &[&str], cwd: &Path, seconds: u64) -> Scan {
             ..Scan::default()
         },
     }
-}
-
-fn append(path: &Path, text: &str) -> Result<()> {
-    fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?
-        .write_all(text.as_bytes())?;
-    Ok(())
-}
-fn output(name: &str, value: &str) -> Result<()> {
-    if value.contains(['\n', '\r']) {
-        return Err("Invalid output value".into());
-    }
-    append(
-        Path::new(&env::var("GITHUB_OUTPUT")?),
-        &format!("{name}={value}\n"),
-    )
-}
-fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
-    let mut file = fs::File::create(path)?;
-    serde_json::to_writer_pretty(&mut file, value)?;
-    writeln!(file)?;
-    Ok(())
-}
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
-    Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
 struct Selection {

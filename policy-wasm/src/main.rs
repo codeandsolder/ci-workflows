@@ -7,6 +7,9 @@ mod clones;
 mod concurrency;
 mod dependency_report;
 mod expressions;
+mod impact_plan;
+mod impact_report;
+mod impact_types;
 mod merge_gate;
 mod provider_pin;
 mod quarantine;
@@ -35,6 +38,10 @@ use std::{env, error::Error, path::Path, process::ExitCode};
 // filesystem traversal or additional native arguments.
 fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
     match policy {
+        "impact-analysis" | "impact-timings" | "impact-coverage-summary" => {
+            impact_report::execute(policy)?;
+            return Ok(true);
+        }
         "provider-pin" => {
             provider_pin::execute()?;
             return Ok(true);
@@ -108,24 +115,25 @@ fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
     Ok(false)
 }
 
+fn dispatch_checkout_policy(root: &Path, policy: &str) -> Result<bool, Box<dyn Error>> {
+    match policy {
+        "impact-suites" | "impact-assets" | "impact-coverage-args" | "impact-baseline" => {
+            impact_plan::execute(root, policy)?;
+        }
+        "strict-suite-plan" | "plain-suite-plan" => suite_plan::execute(root, policy)?,
+        "dependency-directories" | "dependency-report" => dependency_report::execute(root, policy)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let (Some(policy), Some(root)) = (args.next(), args.next()) else {
         return Err("usage: ci-policy concurrency|sccache ROOT [STRICT_REF]".into());
     };
     let root = Path::new(&root);
-    if matches!(policy.as_str(), "strict-suite-plan" | "plain-suite-plan") {
-        suite_plan::execute(root, &policy)?;
-        return Ok(ExitCode::SUCCESS);
-    }
-    if matches!(
-        policy.as_str(),
-        "dependency-directories" | "dependency-report"
-    ) {
-        dependency_report::execute(root, &policy)?;
-        return Ok(ExitCode::SUCCESS);
-    }
-    if dispatch_stdin_policy(&policy)? {
+    if dispatch_checkout_policy(root, &policy)? || dispatch_stdin_policy(&policy)? {
         return Ok(ExitCode::SUCCESS);
     }
     if policy == "checklist-labels" {
