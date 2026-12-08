@@ -43,7 +43,7 @@ if ! valid; then
         "https://github.com/wasmerio/wasmer/releases/download/v$version/$asset"
     actual_digest=$(hash "$scratch/archive")
     [[ $actual_digest == "$digest" ]] || { printf 'Wasmer %s checksum mismatch: expected %s, received %s (%s bytes)\n' "$asset" "$digest" "$actual_digest" "$(wc -c < "$scratch/archive")" >&2; exit 2; }
-    tar -xOf "$scratch/archive" "bin/$binary" > "$scratch/$binary"
+    tar -xOf - "bin/$binary" < "$scratch/archive" > "$scratch/$binary"
     chmod 755 "$scratch/$binary"
     actual=$("$scratch/$binary" --version)
     [[ ${actual%$'\r'} == "wasmer $version" ]]
