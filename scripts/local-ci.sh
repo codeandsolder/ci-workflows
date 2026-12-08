@@ -191,19 +191,19 @@ source_job() {
     local -a format
     resolve_contract "$shared/.github/workflows/source-quality.yml"
     only_inputs java shell shell-format javascript wgsl python-quality
-    node "$shared/languages/detect.mjs" "$root" "$manifest"
+    (cd "$root" && bash "$shared/policy-wasm/host.sh" detect-languages "$manifest")
     if [[ "$(input java)" == true ]] && jq -e .has_java "$manifest" >/dev/null; then fail "Java quality host adapter unavailable"; fi
     if [[ "$(input shell)" == true ]] && jq -e .has_shell "$manifest" >/dev/null; then
         binary=$(quality_tool shellcheck)
-        node "$shared/languages/run.mjs" shellcheck "$manifest" "$binary"
+        bash "$shared/policy-wasm/host.sh" run-quality shellcheck "$manifest" "$binary"
         binary=$(quality_tool shfmt)
         format=()
         if [[ "$(input shell-format)" == true ]]; then format=(--format); fi
-        node "$shared/languages/run.mjs" shfmt "$manifest" "$binary" "${format[@]}"
+        bash "$shared/policy-wasm/host.sh" run-quality shfmt "$manifest" "$binary" "${format[@]}"
     fi
     if [[ "$(input javascript)" == true ]] && jq -e .has_javascript "$manifest" >/dev/null; then
         binary=$(quality_tool oxlint)
-        node "$shared/languages/run.mjs" javascript "$manifest" "$binary"
+        bash "$shared/policy-wasm/host.sh" run-quality javascript "$manifest" "$binary"
     fi
     if [[ "$(input python-quality)" == true ]] && jq -e .has_python "$manifest" >/dev/null; then
         skills_checkout "$(reference codeandsolder/rust-skills2/.github/actions/python-strict)"
@@ -410,7 +410,7 @@ rust_job() {
     if [[ -n "$native_action" ]]; then bash "$shared/scripts/native-command-action.sh" "$native_action" native; fi
     if [[ -n "$command" ]]; then bash -euo pipefail -c "$command"; fi
     if [[ -n "$changed_commands" ]]; then
-        node "$shared/.github/scripts/changed-validation.mjs" commits "$base" "$head" "$changed_commands"
+        bash "$shared/policy-wasm/host.sh" changed-validation commits "$base" "$head" "$changed_commands"
     fi
 }
 # Resolve and execute one immutable job in a separate scratch namespace.
@@ -464,7 +464,8 @@ local_ci_run_job() {
         merge-gate)
             resolve_contract "$shared/.github/workflows/merge-gate.yml"
             only_inputs needs-json expected-results
-            NEEDS_JSON="$(input needs-json)" EXPECTED_RESULTS="$(input expected-results)" node "$shared/.github/actions/merge-gate/run.mjs"
+            NEEDS_JSON="$(input needs-json)" EXPECTED_RESULTS="$(input expected-results)" jq -cn 'env | {needs: .NEEDS_JSON, expected: .EXPECTED_RESULTS}' |
+                bash "$shared/policy-wasm/run.sh" "$shared/policy-wasm/module.json" merge-gate "$root"
             ;;
         *) fail "unsupported invocation: $kind" ;;
     esac

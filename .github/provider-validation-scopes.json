@@ -40,14 +40,12 @@
     "scripts/test-local-ci.sh",
     "scripts/native-command-action.sh",
     "scripts/test-native-command-action.sh",
-    "scripts/test-policy-wasm.sh",
-    ".github/scripts/changed-validation*.mjs"
+    "scripts/test-policy-wasm.sh"
   ],
   "provider-checks": [
     ".github/actions/actionlint-policy/**",
     ".github/actions/finalize-sccache/**",
     ".github/actions/install-rust-toolchain/**",
-    ".github/actions/merge-gate/**",
     ".github/actions/native-packages/**",
     ".github/actions/resolve-rust-toolchain/**",
     ".github/actions/rust-ci-sccache-policy/**",
@@ -57,8 +55,6 @@
     ".github/actions/workflow-concurrency-policy/**",
     ".github/workflows/**",
     "languages/actionlint/**",
-    "languages/detect*.mjs",
-    "languages/run*.mjs",
     "languages/tools/**",
     "languages/wgsl/**",
     "languages/wgsl/Cargo.*",
@@ -66,7 +62,6 @@
     "rust-toolchain.toml",
     "scripts/nightly-toolchain*.mjs",
     "scripts/promote-strict-policy.mjs",
-    ".github/scripts/changed-validation*.mjs",
     "scripts/verify-provider-ci*.mjs"
   ],
   "renovate-policy-check": [
@@ -100,13 +95,13 @@
     "languages/tools/**",
     "rust-toolchain.toml",
     "smoke-cache/**",
-    ".github/scripts/changed-validation*.mjs",
     "policy-wasm/run.sh",
     "policy-wasm/wasmer.sh",
     "policy-wasm/src/workspace.rs",
     "policy-wasm/src/toolchain.rs",
     "policy-wasm/src/cache.rs",
-    "policy-wasm/src/quarantine.rs"
+    "policy-wasm/src/quarantine.rs",
+    "policy-wasm/src/host/git_validation.rs"
   ],
   "sccache-smoke": [
     ".github/actions/cargo-release-quarantine/**",
@@ -127,13 +122,13 @@
     "languages/tools/**",
     "rust-toolchain.toml",
     "smoke-cache/**",
-    ".github/scripts/changed-validation*.mjs",
     "policy-wasm/run.sh",
     "policy-wasm/wasmer.sh",
     "policy-wasm/src/workspace.rs",
     "policy-wasm/src/toolchain.rs",
     "policy-wasm/src/cache.rs",
-    "policy-wasm/src/quarantine.rs"
+    "policy-wasm/src/quarantine.rs",
+    "policy-wasm/src/host/git_validation.rs"
   ],
   "source-quality-smoke": [
     ".github/actions/detect-languages/**",
@@ -146,7 +141,11 @@
     ".github/workflows/source-quality*.yml",
     "languages/**",
     "rust-toolchain.toml",
-    "languages/tools/**"
+    "languages/tools/**",
+    "policy-wasm/src/host/language_quality.rs",
+    "policy-wasm/host.sh",
+    "policy-wasm/install-host.sh",
+    "policy-wasm/host*"
   ],
   "upstream-tracking-test": [
     ".github/actions/upstream-tracking/**",

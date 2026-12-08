@@ -15,7 +15,7 @@ const ARCHIVE: &str = "refs/tags/fork-history/";
 const BOT_NAME: &str = "user.name=github-actions[bot]";
 const BOT_EMAIL: &str = "user.email=41898282+github-actions[bot]@users.noreply.github.com";
 
-fn sha(value: &str) -> bool {
+pub fn sha(value: &str) -> bool {
     value.len() == 40
         && value
             .bytes()

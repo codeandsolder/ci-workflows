@@ -37,9 +37,11 @@ jobs:
           persist-credentials: false
       - name: Verify the quarantined provider revision
         run: node scripts/verify-provider-ci.mjs
+      - uses: ./.github/actions/install-ci-host
       - name: Determine required suites
         id: classify
-        run: node .github/scripts/provider-scope.mjs
+        run: |
+          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json provider-scope
       - run: node scripts/promote-strict-policy.mjs
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - name: Test provider policies and language runners
@@ -47,9 +49,7 @@ jobs:
         run: >-
           node --test
           scripts/nightly-toolchain.test.mjs scripts/verify-provider-ci.test.mjs
-          .github/actions/merge-gate/evaluate.test.mjs
-          .github/scripts/provider-scope.test.mjs
-          languages/detect.test.mjs languages/run.test.mjs languages/wgsl/compiler.test.mjs
+          languages/wgsl/compiler.test.mjs
           .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
@@ -116,6 +116,7 @@ jobs:
       - name: Verify the native transport bundle against the compiler output
         if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
         run: |
+          cargo test --locked --manifest-path policy-wasm/Cargo.toml --features host --target-dir "$RUNNER_TEMP/ci-host-tests"
           bash policy-wasm/build-host.sh "$RUNNER_TEMP/ci-host-build"
           bash policy-wasm/package-host.sh verify "$RUNNER_TEMP/ci-host-build/x86_64-unknown-linux-musl/release/ci-host" "${{ steps.compiler.outputs.channel }}"
       - name: Test tracker contract and observation gate

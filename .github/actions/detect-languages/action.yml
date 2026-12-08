@@ -41,7 +41,10 @@ runs:
     - name: Inspect tracked source languages
       id: detect
       shell: bash
+      env:
+        SOURCE_ROOT: ${{ inputs.source-root }}
+        MANIFEST: ${{ inputs.manifest }}
       run: |
         set -euo pipefail
-        node "$GITHUB_ACTION_PATH/../../../languages/detect.mjs" \
-          "${{ inputs.source-root }}" "${{ inputs.manifest }}" "$GITHUB_OUTPUT"
+        cd -- "$SOURCE_ROOT"
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" detect-languages "$MANIFEST" "$GITHUB_OUTPUT"
