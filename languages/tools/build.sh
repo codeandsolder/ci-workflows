@@ -86,7 +86,7 @@ git_tool() {
         install -m 755 "$tmp/install/bin/$tool" "$destination/$tool"
     )
 }
-release shellcheck koalaman/shellcheck v0.11.0 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 'shellcheck-{tag}.linux.x86_64.tar.xz' shellcheck
+release shellcheck koalaman/shellcheck v0.12.0 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 'shellcheck-{tag}.linux.x86_64.tar.xz' shellcheck
 release shfmt mvdan/sh v3.14.1 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf 'shfmt_{tag}_linux_amd64' shfmt
 release oxlint oxc-project/oxc oxlint_v1.97.0 4bec99880b5826776df4e1bf46f51c80258bd4807281e4bd6a0dba4212dbcef2 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint:oxlint-x86_64-unknown-linux-gnu
 release actionlint rhysd/actionlint v1.7.12 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 'actionlint_{version}_linux_amd64.tar.gz' actionlint
