@@ -89,20 +89,20 @@ jobs:
           node .github/scripts/check-runner-routing.cjs
           node .github/scripts/test-public-cache-key.cjs
       - name: Isolate the candidate compiler cache daemon
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         run: echo "SCCACHE_SERVER_UDS=$RUNNER_TEMP/ci-compiler-sccache.sock" >> "$GITHUB_ENV"
       - uses: ./.github/actions/resolve-rust-toolchain
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         id: compiler
       - uses: ./.github/actions/install-rust-toolchain
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         with:
           toolchain: ${{ steps.compiler.outputs.channel }}
           targets: wasm32-wasip1,x86_64-unknown-linux-musl
           components: clippy,rustfmt
           select: "true"
       - name: Setup mandatory sccache
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         uses: ./.github/actions/setup-sccache
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
