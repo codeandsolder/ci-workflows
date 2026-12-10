@@ -116,6 +116,20 @@ git -C "$repo" add .
 git -C "$repo" commit -qm candidate
 (
     cd "$repo"
+    # A nested crate outside all configured Rust compilation scopes is still
+    # subject to the repository-wide edition gate, before any job is launched.
+    candidate=$(git rev-parse HEAD)
+    mkdir -p unselected/legacy
+    printf '[package]\nname = "old-fixture"\nversion = "0.1.0"\nedition = "2021"\n' > unselected/legacy/Cargo.toml
+    git add unselected/legacy/Cargo.toml
+    git commit -qm 'older unselected crate'
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider rust-sccache >"$tmp/edition-reject.log" 2>&1; then
+        echo 'unselected Rust 2021 package was accepted' >&2
+        exit 1
+    fi
+    [[ $(<"$tmp/edition-reject.log") == *'unselected/legacy/Cargo.toml: effective Rust edition 2021; required 2024'* ]]
+    [[ $(<"$tmp/edition-reject.log") != *'local CI: rust (rust-sccache)'* ]]
+    git reset --hard "$candidate"
     bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/context.json" source-quality quarantine rust-sccache merge-gate >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
