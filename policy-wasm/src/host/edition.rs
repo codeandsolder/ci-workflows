@@ -135,7 +135,7 @@ fn check(files: &BTreeMap<String, String>) -> Result<usize> {
     let mut manifests = BTreeMap::new();
     let mut failures = Vec::new();
     for (path, source) in files.iter().filter(|(p, _)| is_manifest(p)) {
-        match source.parse::<Value>() {
+        match toml::from_str::<Value>(source) {
             Ok(manifest) => {
                 manifests.insert(path.clone(), manifest);
             }
