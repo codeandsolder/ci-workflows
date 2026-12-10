@@ -3,6 +3,7 @@
 use ci_policy::calendar;
 mod ci_plan;
 mod dependency_scan;
+mod edition;
 mod git_read;
 mod git_validation;
 mod health;
@@ -112,6 +113,7 @@ fn run() -> Result<ExitCode> {
         "verify-provider" if rest.is_empty() => provider_pin::run(&policy)?,
         "impact" => impact_driver::run(&policy, rest)?,
         "dependency-scan" => dependency_scan::run(&policy, rest)?,
+        "rust-edition" if rest.is_empty() => edition::run(&policy.root)?,
         "stable-release-review" => stable_review::run(&policy, rest)?,
         "strict-suites" => suite_driver::strict(&policy, rest)?,
         "plain-suites" => suite_driver::plain(&policy, rest)?,

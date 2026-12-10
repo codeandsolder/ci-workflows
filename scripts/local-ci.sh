@@ -59,6 +59,11 @@ jq -c '{base,head,branch,jobs:[.jobs[]|{id,kind,ref}],skipped}' "$scratch/plan.j
 for required in "$@"; do
     jq -e --arg kind "$required" 'any(.jobs[]; .kind==$kind)' "$scratch/plan.json" >/dev/null || { echo "missing required CI operation: $required" >&2; exit 2; }
 done
+# The current provider enforces repository-wide source policy before launching
+# the routine Rust job DAG; no additional compilation or Cargo resolution.
+if jq -e 'any(.jobs[]; .kind == "rust-sccache" or .kind == "strict-rust" or .kind == "rust-dependency-gate")' "$scratch/plan.json" >/dev/null; then
+    bash "$planner" rust-edition
+fi
 printf '{}\n' >"$scratch/results.json"
 
 fail() { printf 'local CI: %s\n' "$*" >&2; exit 2; }

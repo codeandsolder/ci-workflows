@@ -324,6 +324,11 @@ jobs:
         if: inputs.strict-suites != '' || inputs.plain-test-suites != ''
         uses: ./.ci-workflows/.github/actions/install-ci-host
 
+      - name: Require Rust edition 2024 in non-strict routine jobs
+        if: inputs.strict-suites == '' && inputs.validation-tier == 'routine' && runner.os == 'Linux' && runner.arch == 'X64' && (inputs.test-phase == 'full' || inputs.test-phase == 'archive')
+        shell: bash
+        run: bash .ci-workflows/policy-wasm/host.sh rust-edition
+
       - name: Prepare strict Rust scopes
         if: inputs.strict-suites != ''
         id: strict-plan
