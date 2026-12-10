@@ -292,7 +292,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: codeandsolder/rust-skills2
-          ref: e9b1e0c9a4ec0009f1d2281d7f24ce687e681b82 # ci-policy
+          ref: fbdeb18fb4e25056d0470b48966e40a15ade344e # ci-policy
           path: .rust-skills2-gate
           persist-credentials: false
           sparse-checkout: |
