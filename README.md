@@ -166,7 +166,10 @@ Do not exempt application or library crates merely to pass CI.
 
 The native check is used by the strict cache-policy action, non-strict routine
 Linux X64 Rust jobs, the standalone Rust dependency workflow, and the local
-Rust CI planner. It does not compile or resolve dependencies. Run it manually
+Rust CI planner. Custom Linux X64 CI that does not use any of those entrypoints
+can call the pinned `.github/actions/rust-edition-policy` composite immediately
+after checkout, once per candidate. It does not compile or resolve dependencies.
+Run it manually
 from the caller root using `bash /path/to/ci-workflows/policy-wasm/host.sh rust-edition`.
 
 ## Mandatory Rust dependency consolidation

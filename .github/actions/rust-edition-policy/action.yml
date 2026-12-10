@@ -1,0 +1,8 @@
+name: Require Rust edition 2024
+description: Enforce Rust 2024 across tracked Cargo packages without compiling or resolving dependencies
+runs:
+  using: composite
+  steps:
+    - name: Require Rust edition 2024
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" rust-edition
