@@ -36,6 +36,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/rust-dependency-quality
+            .github/actions/rust-edition-policy
             languages/tools
             .github/actions/resolve-rust-toolchain
             policy-wasm/toolchain.sh
@@ -51,8 +52,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Require Rust edition 2024
-        shell: bash
-        run: bash .ci-workflows/policy-wasm/host.sh rust-edition
+        uses: ./.ci-workflows/.github/actions/rust-edition-policy
 
       # Metadata-only scanning uses the provider's quarantined compiler.
       # This does not change a legacy caller's own build toolchain.
