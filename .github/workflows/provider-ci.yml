@@ -566,7 +566,7 @@ jobs:
 
   tool-bundle:
     name: Validate release tool bundle
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
       identity: ${{ steps.recipe.outputs.identity }}
@@ -654,7 +654,7 @@ jobs:
     name: Publish validated shared CI release
     needs: [terminal, tool-bundle]
     if: always() && !cancelled() && needs.terminal.result == 'success' && needs.tool-bundle.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
