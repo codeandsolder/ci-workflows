@@ -30,5 +30,5 @@ runs:
         FALLBACK: ${{ inputs.fallback-repository-path }}
       run: |
         set -euo pipefail
-        channel=$(node "$GITHUB_ACTION_PATH/select.mjs" resolve "$TIER" "$REQUESTED" "$CALLER" "$FALLBACK")
+        channel=$(bash "$GITHUB_ACTION_PATH/../../../policy-wasm/toolchain.sh" "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" resolve "$TIER" "$REQUESTED" "$CALLER" "$FALLBACK")
         printf 'channel=%s\n' "$channel" >> "$GITHUB_OUTPUT"

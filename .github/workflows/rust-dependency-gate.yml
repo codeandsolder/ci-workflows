@@ -38,7 +38,10 @@ jobs:
             .github/actions/rust-dependency-quality
             languages/tools
             .github/actions/resolve-rust-toolchain
-            policy-wasm/bridge.mjs
+            policy-wasm/toolchain.sh
+            policy-wasm/install-host.sh
+            policy-wasm/host.json
+            policy-wasm/host-linux-x86_64.gz
             policy-wasm/run.sh
             policy-wasm/wasmer.sh
             policy-wasm/module.json

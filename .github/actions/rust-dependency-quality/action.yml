@@ -43,13 +43,19 @@ runs:
           *) echo "Invalid dependency scan mode: $SCAN_MODE" >&2; exit 2 ;;
         esac
 
+    - name: Install dependency scan transport
+      if: inputs.mode != 'finish'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/install-host.sh" "$RUNNER_TEMP/ci-dependency-host"
+
     - name: Validate dependency workspace selection
       id: validate
       if: inputs.mode != 'finish'
       shell: bash
       env:
         DEPENDENCY_DIRECTORIES: ${{ inputs.working-directories }}
-      run: node "$GITHUB_ACTION_PATH/run.mjs" validate
+      run: |
+        "$RUNNER_TEMP/ci-dependency-host" "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" dependency-scan validate
 
     - name: Install pinned Rust dependency scanners
       id: tools
@@ -82,7 +88,8 @@ runs:
         DEPENDENCY_DIRECTORIES: ${{ inputs.working-directories }}
         DEPENDENCY_SCANNERS_INSTALLED: ${{ steps.tools.outcome }}
         DEPENDENCY_ANOINT_BINARY: ${{ steps.anoint.outputs.binary }}
-      run: node "$GITHUB_ACTION_PATH/run.mjs"
+      run: |
+        "$RUNNER_TEMP/ci-dependency-host" "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" dependency-scan run
 
     - name: Launch independent dependency scan
       id: start
@@ -92,7 +99,8 @@ runs:
         DEPENDENCY_DIRECTORIES: ${{ inputs.working-directories }}
         DEPENDENCY_SCANNERS_INSTALLED: ${{ steps.tools.outcome }}
         DEPENDENCY_ANOINT_BINARY: ${{ steps.anoint.outputs.binary }}
-      run: node "$GITHUB_ACTION_PATH/overlap.mjs" start
+      run: |
+        "$RUNNER_TEMP/ci-dependency-host" "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" dependency-scan start
 
     - name: Collect or cancel overlapped dependency scan
       id: collect
@@ -101,7 +109,8 @@ runs:
       env:
         SCAN_STATE: ${{ inputs.scan-state }}
         PUBLISH: ${{ inputs.publish }}
-      run: node "$GITHUB_ACTION_PATH/overlap.mjs" finish "$SCAN_STATE" "$PUBLISH"
+      run: |
+        "$RUNNER_TEMP/ci-dependency-host" "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh" "$GITHUB_ACTION_PATH/../../../policy-wasm/module.json" dependency-scan finish "$SCAN_STATE" "$PUBLISH"
 
     - name: Upload dependency findings
       id: upload

@@ -1,6 +1,6 @@
 # Shared stable Rust release-review policy
 
-The generic stable-Rust review queue is a shared CI workflow. The native Node
+The generic stable-Rust review queue is a shared CI workflow. The native Rust
 adapter is responsible only for HTTPS transport, GitHub label/issue API calls,
 and checked JSON transport to the existing digest-verified Rust/WASI policy
 module. The Rust guest owns official release manifest TOML parsing, semantic
@@ -30,11 +30,6 @@ against the committed module before deployment.
 
 The provider's Rust tests cover malformed manifests, correct tag/version
 subsection, Gregorian leap dates, exact marker deduplication and malformed
-GitHub response bodies. The independent Node test retains release queue
-behavior and validates the production provider's compiled and digest-verified
-WASM policy on Linux, macOS and Windows.
+GitHub response bodies. The shell integration fixture exercises real Wasmer with mock HTTPS/GitHub transport and checks successful, duplicate, malformed and unavailable releases.
 
-The Rust/WASI transport is centralized in policy-wasm/bridge.mjs and shared
-with other host callers such as the runner admission auditor. Its API sends
-one JSON request per batch to the existing runtime and reports nonzero guest
-exit codes as policy failures; it does not implement policy semantics.
+The native ci-host adapter calls the shared policy-wasm/run.sh loader directly. The guest owns every policy decision; the host only performs HTTPS and GitHub operations.

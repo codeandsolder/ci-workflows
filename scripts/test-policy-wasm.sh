@@ -6,14 +6,17 @@ module="$1"
 for test in \
   policy-wasm/concurrency.test.mjs \
   policy-wasm/sccache.test.mjs \
-  policy-wasm/quarantine.test.mjs \
-  policy-wasm/cargo-affected.test.mjs \
-  policy-wasm/ci-plan.test.mjs \
-  scripts/nightly-toolchain.test.mjs \
   policy-wasm/checklist-labels.test.mjs \
-  scripts/rust-release-review.test.mjs \
   scripts/runner-availability.test.mjs \
   scripts/renovate-quarantine-recheck.test.mjs \
   policy-wasm/clones.test.mjs; do
   node "$test" "$module"
 done
+
+bash scripts/nightly-toolchain.test.sh "$module"
+bash policy-wasm/ci-plan.test.sh "$module"
+bash policy-wasm/cargo-affected.test.sh "$module"
+
+bash scripts/rust-release-review.test.sh "$module"
+
+bash policy-wasm/quarantine.test.sh "$module"

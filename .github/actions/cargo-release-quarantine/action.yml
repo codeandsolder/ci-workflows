@@ -41,8 +41,7 @@ runs:
       run: |
         set -euo pipefail
         set +e
-        node "${GITHUB_ACTION_PATH}/../../../policy-wasm/quarantine.mjs" \
-          "${GITHUB_ACTION_PATH}/../../../policy-wasm/module.json" \
+        bash "${GITHUB_ACTION_PATH}/../../../policy-wasm/host.sh" quarantine \
           "${BASE_REF}" "${HOURS}" "${LOCKFILE}"
         status=$?
         set -e

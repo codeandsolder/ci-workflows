@@ -22,7 +22,7 @@ if [[ ${1:-} == --native-context ]]; then
     shift 2
 fi
 provider=$(cd -- "$(dirname -- "$0")/.." && pwd)
-planner="$provider/policy-wasm/ci-plan.mjs"
+planner="$provider/policy-wasm/host.sh"
 module="$provider/policy-wasm/module.json"
 root=$(git rev-parse --show-toplevel)
 cd "$root"
@@ -54,7 +54,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export GITHUB_WORKSPACE="$root" RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary.md"
-node "$planner" plan "$module" "$root" "$base" "$head" "$branch" >"$scratch/plan.json"
+bash "$planner" --module "$module" ci-plan plan "$base" "$head" "$branch" >"$scratch/plan.json"
 jq -c '{base,head,branch,jobs:[.jobs[]|{id,kind,ref}],skipped}' "$scratch/plan.json"
 for required in "$@"; do
     jq -e --arg kind "$required" 'any(.jobs[]; .kind==$kind)' "$scratch/plan.json" >/dev/null || { echo "missing required CI operation: $required" >&2; exit 2; }
@@ -86,7 +86,7 @@ skills_checkout() {
 # The module resolves typed defaults and exact nested workflow references.
 resolve_contract() {
     local file=$1
-    contract=$(node "$planner" contract "$module" "$root" "$file" "$(jq -c .options <<<"$entry")")
+    contract=$(bash "$planner" --module "$module" ci-plan contract "$file" "$(jq -c .options <<<"$entry")")
 }
 only_inputs() {
     local allowed actual
@@ -108,16 +108,16 @@ quality_tool() {
     bash "$shared/languages/tools/install.sh" "$tool" "$scratch/tools/$ref/$tool"
 }
 dependencies() {
-    local directories=$1 dep="$shared/.github/actions/rust-dependency-quality" binary deny machete
+    local directories=$1 binary deny machete
     binary=$(quality_tool cargo-anoint)
     deny=$(quality_tool cargo-deny)
     machete=$(quality_tool cargo-machete)
     PATH="$(dirname "$deny"):$(dirname "$machete"):$PATH" DEPENDENCY_SCANNERS_INSTALLED=success \
-        DEPENDENCY_DIRECTORIES="$directories" DEPENDENCY_ANOINT_BINARY="$binary" node "$dep/run.mjs"
+        DEPENDENCY_DIRECTORIES="$directories" DEPENDENCY_ANOINT_BINARY="$binary" bash "$shared/policy-wasm/host.sh" dependency-scan run
 }
 metadata_dependencies() (
     local channel
-    channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$shared")
+    channel=$(bash "$shared/policy-wasm/toolchain.sh" "$shared/policy-wasm/module.json" resolve routine "" "$shared")
     rustc "+$channel" --version
     export RUSTUP_TOOLCHAIN="$channel"
     dependencies "$1"
@@ -126,7 +126,7 @@ compiler() {
     : "${RUSTC_WRAPPER:?managed sccache required}"
     : "${RUSTUP_TOOLCHAIN:?campaign compiler required}"
     local requested=$1 actual
-    actual=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "$requested" "$root")
+    actual=$(bash "$shared/policy-wasm/toolchain.sh" "$shared/policy-wasm/module.json" resolve routine "$requested" "$root")
     [[ "$actual" == "$RUSTUP_TOOLCHAIN" ]] || fail "local compiler $RUSTUP_TOOLCHAIN differs from $actual"
     rustc "+$actual" --version
 }
@@ -211,8 +211,8 @@ source_job() {
     fi
     if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then
         : "${RUSTC_WRAPPER:?managed sccache required}"
-        [[ -f "$shared/.github/actions/resolve-rust-toolchain/select.mjs" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
-        channel=$(node "$shared/.github/actions/resolve-rust-toolchain/select.mjs" resolve routine "" "$root" "$shared")
+        [[ -f "$shared/policy-wasm/toolchain.sh" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
+        channel=$(bash "$shared/policy-wasm/toolchain.sh" "$shared/policy-wasm/module.json" resolve routine "" "$root" "$shared")
         rustc "+$channel" --version
         cargo "+$channel" run --locked --manifest-path "$shared/languages/wgsl/Cargo.toml" --target-dir "$scratch/wgsl-$ref" -- "$root" "$manifest"
     fi
@@ -221,11 +221,10 @@ source_job() {
 # Keep both provider archives outside the caller's Git workspace.
 strict_scope_phase() {
     local phase=$1
-    GITHUB_OUTPUT="$strict_output" node "$shared/.github/actions/rust-strict-suites/run.mjs" "$phase" "$gate"
+    GITHUB_OUTPUT="$strict_output" bash "$shared/policy-wasm/host.sh" strict-suites "$phase" "$gate" "$STRICT_SUITES"
 }
 strict_scope_prepare() {
     local strict_ref
-    [[ $(node "$shared/.github/actions/rust-strict-suites/run.mjs" interface) == strict-scopes-v1 ]] || fail "pinned provider lacks explicit strict-policy checkout support"
     strict_ref=$(jq -er '.checkouts[".rust-skills2-gate"] | select(.repository == "codeandsolder/rust-skills2") | .revision | strings' <<<"$contract")
     skills_checkout "$strict_ref"
     strict_output=$(mktemp "$scratch/strict-output.XXXXXXXX")
@@ -249,7 +248,7 @@ strict_scope_compile() {
 # implementation. Keep only the baseline DB and installed tools in the
 # repository's Git common directory; the campaign owns build lifetime.
 test_suite_job() {
-    local driver="$shared/.github/actions/rust-test-impact/suite.mjs" output paths binary plan path store directory status=0
+    local driver="$shared/policy-wasm/host.sh" output paths binary plan path store directory status=0
     store="$(git rev-parse --path-format=absolute --git-common-dir)/ci-workflows-test-impact"
     mkdir -p "$store"
     (
@@ -257,19 +256,19 @@ test_suite_job() {
         bash "$shared/.github/actions/install-rust-toolchain/install.sh" "$RUSTUP_TOOLCHAIN" llvm-tools-preview "" false
         output=$(mktemp "$scratch/test-suite-output.XXXXXXXX")
         paths=$(mktemp "$scratch/test-suite-paths.XXXXXXXX")
-        GITHUB_OUTPUT="$output" TEST_SUITES="$1" TEST_PHASE=full node "$driver" prepare "$store/baselines"
+        GITHUB_OUTPUT="$output" TEST_SUITES="$1" TEST_PHASE=full bash "$driver" impact prepare "$store/baselines"
         plan=$(sed -n 's/^plan=//p' "$output")
         [[ -f "$plan" ]] || fail "missing test-suite plan"
         binary=$(bash "$shared/languages/tools/install.sh" cargo-nextest "$store/tools/nextest")
         directory=$(dirname "$binary")
         export PATH="$directory:$PATH"
-        GITHUB_PATH="$paths" TEST_PHASE=full node "$driver" install "$store/tools/collector"
+        GITHUB_PATH="$paths" TEST_PHASE=full bash "$driver" impact install "$store/tools/collector"
         while IFS= read -r path; do
             [[ -d "$path" ]] || fail "invalid collector installation path"
             export PATH="$path:$PATH"
         done <"$paths"
-        TEST_SUITE_PLAN="$plan" node "$driver" execute || status=$?
-        TEST_SUITE_PLAN="$plan" node "$driver" summarize || echo "local CI: advisory coverage summary unavailable" >&2
+        TEST_SUITE_PLAN="$plan" bash "$driver" impact execute || status=$?
+        TEST_SUITE_PLAN="$plan" bash "$driver" impact summarize || echo "local CI: advisory coverage summary unavailable" >&2
         return "$status"
     ) 9>"$store/lock"
 }
@@ -277,7 +276,7 @@ test_suite_job() {
 plain_suite_job() {
     local binary
     binary=$(quality_tool cargo-nextest)
-    PATH="$(dirname "$binary"):$PATH" node "$shared/scripts/plain-test-suites.mjs" "$1"
+    PATH="$(dirname "$binary"):$PATH" bash "$shared/policy-wasm/host.sh" plain-suites "$1"
 }
 
 effective_rustflags() {
@@ -444,7 +443,7 @@ local_ci_run_job() {
         quarantine)
             # The local branch-push plan owns the exact comparison SHA.
             [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
-            node "$shared/policy-wasm/quarantine.mjs" "$shared/policy-wasm/module.json" "$base" 72 auto
+            bash "$shared/policy-wasm/host.sh" quarantine "$base" 72 auto
             ;;
         workflow-concurrency)
             resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"
@@ -503,7 +502,7 @@ compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
 if [[ -n "$compiler_channel" ]]; then [[ "$compiler_channel" == "$RUSTUP_TOOLCHAIN" ]]; rustc +"$RUSTUP_TOOLCHAIN" -vV; fi
 jq -n --arg compiler "$compiler_channel" --slurpfile plan "$scratch/plan.json" --slurpfile results "$scratch/results.json" \
     '{plan:$plan[0],base:$plan[0].base,head:$plan[0].head,compiler:(if $compiler=="" then null else $compiler end),results:$results[0]}' >"$scratch/report.json"
-node "$planner" verify "$module" "$root" "$scratch/report.json"
+bash "$planner" --module "$module" ci-plan verify "$scratch/report.json"
 if [[ -n "$native_context" ]]; then
     [[ -f "$scratch/native-context.json" ]] || fail "no routine native build context"
     # Emit only after every required job and exact-plan verification passed.

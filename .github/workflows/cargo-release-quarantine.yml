@@ -49,7 +49,10 @@ jobs:
             policy-wasm/wasmer.sh
             policy-wasm/module.json
             policy-wasm/module.wasm.gz
-            policy-wasm/quarantine.mjs
+            policy-wasm/host.sh
+            policy-wasm/install-host.sh
+            policy-wasm/host.json
+            policy-wasm/host-linux-x86_64.gz
           sparse-checkout-cone-mode: false
 
       - name: Enforce crates.io release-age quarantine

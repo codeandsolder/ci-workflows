@@ -47,7 +47,7 @@ runs:
         TEST_SHARD_COUNT: ${{ inputs.shard-count }}
         TEST_SHARD_INDEX: ${{ inputs.shard-index }}
         TEST_ARCHIVE_ASSETS: ${{ inputs.archive-assets }}
-      run: node "$GITHUB_ACTION_PATH/suite.mjs" prepare
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" impact prepare
 
     - name: Install pinned Nextest
       shell: bash
@@ -66,7 +66,7 @@ runs:
         TEST_SHARD_COUNT: ${{ inputs.shard-count }}
         TEST_SHARD_INDEX: ${{ inputs.shard-index }}
         TEST_ARCHIVE_ASSETS: ${{ inputs.archive-assets }}
-      run: node "$GITHUB_ACTION_PATH/suite.mjs" install
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" impact install
 
     - name: Restore compatible coverage baselines
       id: restore
@@ -96,7 +96,7 @@ runs:
       shell: bash
       env:
         TEST_SUITE_PLAN: ${{ steps.suite.outputs.plan }}
-      run: node "$GITHUB_ACTION_PATH/suite.mjs" execute
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" impact execute
 
     - name: Publish compiled test archive
       if: inputs.phase == 'archive' && steps.full.outcome == 'success'
@@ -172,7 +172,7 @@ runs:
       env:
         TEST_SUITE_PLAN: ${{ steps.suite.outputs.plan }}
         COVERAGE_ARTIFACT_URL: ${{ steps.upload-coverage.outputs.artifact-url }}
-      run: node "$GITHUB_ACTION_PATH/suite.mjs" summarize
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" impact summarize
 
     - name: Enforce authoritative test results
       if: ${{ !cancelled() }}

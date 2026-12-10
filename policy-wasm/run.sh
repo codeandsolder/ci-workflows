@@ -16,12 +16,26 @@ case "$module" in
         trap 'rm -rf -- "$scratch"' EXIT
         raw="$scratch/ci-policy.wasm"
         gzip -dc -- "$(dirname "$manifest")/module.wasm.gz" > "$raw"
-        if command -v sha256sum >/dev/null; then actual=$(sha256sum "$raw" | cut -d ' ' -f1)
-        else actual=$(shasum -a 256 "$raw" | cut -d ' ' -f1); fi
+        if command -v sha256sum >/dev/null; then actual=$(sha256sum --binary < "$raw" | cut -d ' ' -f1)
+        else actual=$(shasum -a 256 --binary < "$raw" | cut -d ' ' -f1); fi
         [[ $expected == "$actual" ]] || { echo 'CI policy WASM digest mismatch' >&2; exit 2; } ;;
     *) echo 'Expected compiled .wasm or policy module.json' >&2; exit 2 ;;
 esac
 # Mount at its canonical host pathname so absolute source paths and symlink
 # targets have exactly the same identity inside the guest. The checkout is
 # the sole preopen; no host environment, networking or process capabilities.
-"$wasmer" run --offline --singlepass --volume "$root:$root" "$raw" -- "$policy" "$root" "$@"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # Wasmer parses the last colon as the host/guest separator. Supply
+        # native Windows host paths explicitly, and preserve the POSIX guest
+        # path rather than allowing MSYS to rewrite the WASI arguments.
+        host_root=$(cygpath -aw "$root")
+        host_module=$(cygpath -aw "$raw")
+        # Upstream's Windows release uses the V8 Wasm backend exclusively.
+        MSYS2_ARG_CONV_EXCL='*' "$wasmer" run --offline \
+            --volume "$host_root:$root" "$host_module" -- "$policy" "$root" "$@"
+        ;;
+    *)
+        "$wasmer" run --offline --singlepass --volume "$root:$root" "$raw" -- "$policy" "$root" "$@"
+        ;;
+esac

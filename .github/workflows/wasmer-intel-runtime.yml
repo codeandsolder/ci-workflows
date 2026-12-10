@@ -1,0 +1,95 @@
+name: Qualify missing Wasmer Intel macOS runtime
+on:
+  pull_request:
+    paths:
+      - scripts/wasmer/build-intel.sh
+      - .github/workflows/wasmer-intel-runtime.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/wasmer/build-intel.sh
+      - .github/workflows/wasmer-intel-runtime.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      channel: ${{ steps.compiler.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/resolve-rust-toolchain
+        id: compiler
+
+  build:
+    needs: compiler
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-rust-toolchain
+        with:
+          toolchain: ${{ needs.compiler.outputs.channel }}
+          select: "true"
+      - uses: ./.github/actions/setup-sccache
+        with:
+          rust-toolchain: ${{ needs.compiler.outputs.channel }}
+          cache-scope: wasmer-7.6.0-x86_64-apple-darwin
+          rustflags: ""
+      - name: Build and execute the exact Wasmer guest
+        shell: bash
+        env:
+          COMPILER: ${{ needs.compiler.outputs.channel }}
+        run: bash scripts/wasmer/build-intel.sh "$RUNNER_TEMP/wasmer-intel-runtime" "$COMPILER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wasmer-darwin-x86_64
+          path: ${{ runner.temp }}/wasmer-intel-runtime
+          retention-days: 7
+          if-no-files-found: error
+      - uses: ./.github/actions/finalize-sccache
+        if: always()
+
+  publish:
+    needs: build
+    if: github.repository == 'codeandsolder/ci-workflows' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wasmer-darwin-x86_64
+          path: runtime
+      - name: Publish qualified immutable runtime
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd runtime
+          digest=$(jq -er '.archive_sha256 | select(test("^[0-9a-f]{64}$"))' manifest.json)
+          [[ $(sha256sum wasmer-darwin-x86_64.gz | cut -d ' ' -f1) == "$digest" ]]
+          raw=$(gzip -dc wasmer-darwin-x86_64.gz | sha256sum | cut -d ' ' -f1)
+          [[ $raw == "$(jq -er .binary_sha256 manifest.json)" ]]
+          tag="ci-wasmer-7.6.0-darwin-x86_64-$digest"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" wasmer-darwin-x86_64.gz manifest.json --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --latest=false --title 'Wasmer 7.6.0 Intel macOS qualified runtime' \
+              --notes 'Built from the digest-pinned upstream 7.6.0 release and qualified on macos-15-intel.'
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" |
+            jq -e --arg digest "sha256:$digest" '.immutable == true and .draft == false and any(.assets[]; .name == "wasmer-darwin-x86_64.gz" and .digest == $digest)'

@@ -23,6 +23,7 @@ jobs:
     outputs:
       clone-regression-smoke: ${{ steps.classify.outputs.clone-regression-smoke }}
       portable-policy: ${{ steps.classify.outputs.portable-policy }}
+      portable-runtime-smoke: ${{ steps.classify.outputs.portable-runtime-smoke }}
       provider-checks: ${{ steps.classify.outputs.provider-checks }}
       renovate-policy-check: ${{ steps.classify.outputs.renovate-policy-check }}
       rust-dependency-quality-smoke: ${{ steps.classify.outputs.rust-dependency-quality-smoke }}
@@ -35,22 +36,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the quarantined provider revision
-        run: node scripts/verify-provider-ci.mjs
       - uses: ./.github/actions/install-ci-host
+      - name: Verify the quarantined provider revision
+        run: |
+          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json verify-provider
       - name: Determine required suites
         id: classify
         run: |
           "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json provider-scope
       - run: node scripts/promote-strict-policy.mjs
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-      - name: Test provider policies and language runners
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-        run: >-
-          node --test
-          scripts/nightly-toolchain.test.mjs scripts/verify-provider-ci.test.mjs
-          languages/wgsl/compiler.test.mjs
-          .github/actions/rust-test-impact/*.test.mjs .github/actions/rust-strict-suites/*.test.mjs
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
@@ -93,7 +88,6 @@ jobs:
         run: |
           node .github/scripts/check-runner-routing.cjs
           node .github/scripts/test-public-cache-key.cjs
-          node .github/scripts/test-cross-cache-stats.cjs
       - name: Isolate the candidate compiler cache daemon
         if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true') }}
         run: echo "SCCACHE_SERVER_UDS=$RUNNER_TEMP/ci-compiler-sccache.sock" >> "$GITHUB_ENV"
@@ -113,6 +107,13 @@ jobs:
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
           rustflags: ""
+      - name: Test packaged authoritative test driver
+        if: ${{ steps.classify.outputs.rust-test-impact-smoke == 'true' }}
+        shell: bash
+        run: bash .github/actions/rust-test-impact/test.sh
+      - name: Verify sccache statistics and cross-container aggregation
+        if: ${{ steps.classify.outputs.sccache-smoke == 'true' }}
+        run: bash .github/scripts/test-cross-cache-stats.sh
       - name: Verify the native transport bundle against the compiler output
         if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
         run: |
@@ -165,7 +166,7 @@ jobs:
           bash scripts/test-policy-wasm.sh policy-wasm/module.json
           bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           bash policy-wasm/run.sh policy-wasm/module.json concurrency .
-          node --test scripts/plain-test-suites.test.mjs
+          bash scripts/test-suite-drivers.sh
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-native-command-action.sh
           bash scripts/test-local-ci.sh
@@ -197,7 +198,7 @@ jobs:
         run: node --test scripts/renovate-quarantine-recheck.integration.test.mjs
       - name: Check baseline Git transport
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
-        run: node --test .github/actions/cargo-release-quarantine/fetch_baseline.test.mjs
+        run: bash .github/actions/cargo-release-quarantine/fetch_baseline.test.sh
       - name: Resolve the checked-out PR merge parent without Git credentials
         id: baseline
         if: ${{ (steps.classify.outputs.portable-policy == 'true') && (github.event_name == 'pull_request') }}
@@ -221,7 +222,7 @@ jobs:
             git -C "$gate" sparse-checkout set --no-cone --stdin
           git -C "$gate" checkout --detach "$(git rev-parse HEAD)"
           test ! -e "$gate/policy-wasm/src"
-          node "$gate/policy-wasm/quarantine.mjs" "$gate/policy-wasm/module.json" HEAD 72 .quarantine-smoke/not-present.lock
+          bash "$gate/policy-wasm/host.sh" quarantine HEAD 72 .quarantine-smoke/not-present.lock
       - name: Create synthetic introduced crates.io entry
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash
@@ -326,7 +327,7 @@ jobs:
           working-directories: '[".github/actions/rust-dependency-quality/fixtures/example","smoke-cache",".github/actions/rust-dependency-quality/fixtures/example"]'
       - name: Validate report generator while scan runs
         if: ${{ steps.classify.outputs.rust-dependency-quality-smoke == 'true' }}
-        run: node --test .github/actions/rust-dependency-quality/*.test.mjs
+        run: bash .github/actions/rust-dependency-quality/test.sh
       - name: Collect dependency report (intentional conflict)
         if: ${{ steps.classify.outputs.rust-dependency-quality-smoke == 'true' }}
         id: scan
@@ -345,30 +346,42 @@ jobs:
         run: |
           # The scanner and assertion share a runner. Read the exact local
           # report rather than racing the artifact service's list operation.
-          node - "$REPORT_ROOT" <<'JS'
-          const fs = require('node:fs');
-          const assert = require('node:assert/strict');
-          assert.match(process.env.REPORT_ARTIFACT_ID ?? '', /^[1-9][0-9]*$/, 'Public report upload did not return an artifact ID');
-          const root = process.argv[2];
-          const index = JSON.parse(fs.readFileSync(root + '/index.json', 'utf8'));
-          assert.deepEqual(index.map(entry => entry.directory), ['.github/actions/rust-dependency-quality/fixtures/example', 'smoke-cache']);
-          const result = JSON.parse(fs.readFileSync(root + '/' + index[0].report + '/results.json', 'utf8'));
-          const second = JSON.parse(fs.readFileSync(root + '/' + index[1].report + '/results.json', 'utf8'));
-          assert.equal(second.directory, 'smoke-cache');
-          assert(second.installed && second.anointInstalled && second.present, 'Second workspace was not scanned');
-          assert(!second.audit.failed && !second.unused.failed && !second.anoint.failed, 'Second workspace scanner unavailable');
-          assert(result.installed && result.anointInstalled && result.present, 'Scanners were not installed or fixture missing');
-          assert(!result.audit.failed && !result.unused.failed && !result.anoint.failed, 'Scanner unavailable');
-          assert.equal(result.auditExitCode, 0);
-          assert.equal(result.unusedExitCode, 1);
-          assert.deepEqual(result.unused.findings.map(f => f.dependency), ['local_helper']);
-          assert.equal(process.env.SCAN_OUTCOME, 'failure', 'Conflict must fail the mandatory gate');
-          assert.equal(result.anointExitCode, 1);
-          assert(result.anoint.findings.some(f => f.kind === 'CapabilityOverlap' && f.current === 'wreq+reqwest'), 'Expected HTTP provider overlap');
-          JS
+          [[ "$REPORT_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          jq -e 'map(.directory) == [".github/actions/rust-dependency-quality/fixtures/example", "smoke-cache"]' "$REPORT_ROOT/index.json"
+          jq -e '.directory == "smoke-cache" and .installed and .anointInstalled and .present
+            and (.audit.failed or .unused.failed or .anoint.failed | not)' "$REPORT_ROOT/workspace-1/results.json"
+          [[ "$SCAN_OUTCOME" == failure ]]
+          jq -e '.installed and .anointInstalled and .present
+            and (.audit.failed or .unused.failed or .anoint.failed | not)
+            and .auditExitCode == 0 and .unusedExitCode == 1
+            and (.unused.findings | map(.dependency)) == ["local_helper"]
+            and .anointExitCode == 1
+            and any(.anoint.findings[]; .kind == "CapabilityOverlap" and .current == "wreq+reqwest")' "$REPORT_ROOT/workspace-0/results.json"
       - name: Finalize mandatory sccache
         if: always()
         uses: ./.github/actions/finalize-sccache
+
+  portable-runtime:
+    name: Wasmer runtime (${{ matrix.os }})
+    needs: selection
+    if: needs.selection.outputs.portable-runtime-smoke == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Execute bundled policy and compiler transport
+        shell: bash
+        run: |
+          bash policy-wasm/run.sh policy-wasm/module.json concurrency .
+          bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
+      - name: Resolve the actual quarantined compiler on this runner
+        uses: ./.github/actions/resolve-rust-toolchain
 
   strict-rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@97cb85406fb66ee52ac420c90c1fa590139cc64a # ci-for-ci-security
@@ -487,23 +500,15 @@ jobs:
             test -s "$RUNNER_TEMP/coverage/$scope/coverage.json"
             test -s "$RUNNER_TEMP/impact/$scope/comparison.json"
           done
-          node - "$RUNNER_TEMP" <<'JS2'
-          const fs = require('node:fs');
-          const assert = require('node:assert/strict');
-          const root = process.argv[2];
-          for (const scope of ['continuous', 'smoke']) {
-            const coverage = root + '/coverage/' + scope + '/';
-            assert.equal(JSON.parse(fs.readFileSync(coverage + 'status.json', 'utf8')).status, 'success');
-            const report = JSON.parse(fs.readFileSync(coverage + 'coverage.json', 'utf8'));
-            const lines = report.data?.[0]?.totals?.lines;
-            assert(lines && lines.count > 0 && lines.covered > 0, 'Expected measured source lines for ' + scope);
-            const comparison = JSON.parse(fs.readFileSync(root + '/impact/' + scope + '/comparison.json', 'utf8'));
-            assert.equal(comparison.failed, 0);
-            assert(comparison.total > 0, 'Expected executed tests for ' + scope);
-            assert.equal(comparison.total, scope === 'smoke' ? 1 : 2);
-            console.log(scope + ': ' + comparison.total + ' tests; ' + lines.covered + '/' + lines.count + ' lines covered');
-          }
-          JS2
+          for scope in continuous smoke; do
+            coverage="$RUNNER_TEMP/coverage/$scope"
+            impact="$RUNNER_TEMP/impact/$scope"
+            jq -e '.status == "success"' "$coverage/status.json"
+            jq -e '.data[0].totals.lines | .count > 0 and .covered > 0' "$coverage/coverage.json"
+            expected=2
+            if [[ "$scope" == smoke ]]; then expected=1; fi
+            jq -e --argjson expected "$expected" '.failed == 0 and .total == $expected' "$impact/comparison.json"
+          done
 
   cross-container:
     if: ${{ needs.selection.outputs.sccache-smoke == 'true' }}
@@ -620,7 +625,7 @@ jobs:
 
   terminal:
     name: Provider CI
-    needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle]
+    needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle, portable-runtime]
     if: ${{ always() }}
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
@@ -629,6 +634,7 @@ jobs:
         [
           ["selection","success"],
           ["tool-bundle","success"],
+          ["portable-runtime","${{ (needs.selection.outputs.portable-runtime-smoke == 'false') && 'skipped' || 'success' }}"],
           ["strict-rust","success"],
           ["clone-gate","${{ github.event_name == 'workflow_dispatch' && 'skipped' || 'success' }}"],
           ["renovate-validator","${{ (needs.selection.outputs.renovate-policy-check == 'false') && 'skipped' || 'success' }}"],
