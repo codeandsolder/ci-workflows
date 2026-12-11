@@ -43,6 +43,7 @@
     "scripts/nightly-toolchain.test.sh"
   ],
   "provider-checks": [
+    ".github/actions/rust-edition-policy/**",
     "policy-wasm/src/impact_*.rs",
     "policy-wasm/src/host/impact_*.rs",
     "policy-wasm/src/host/runner_io.rs",

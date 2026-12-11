@@ -277,6 +277,7 @@ jobs:
             .github/scripts
             scripts
             .github/actions/rust-dependency-quality
+            .github/actions/rust-edition-policy
             .github/actions/native-packages
             .github/actions/workflow-concurrency-policy
             .github/actions/rust-ci-sccache-policy
@@ -323,6 +324,10 @@ jobs:
       - name: Install native suite transport
         if: inputs.strict-suites != '' || inputs.plain-test-suites != ''
         uses: ./.ci-workflows/.github/actions/install-ci-host
+
+      - name: Require Rust edition 2024 in non-strict routine jobs
+        if: inputs.strict-suites == '' && inputs.validation-tier == 'routine' && runner.os == 'Linux' && runner.arch == 'X64' && (inputs.test-phase == 'full' || inputs.test-phase == 'archive')
+        uses: ./.ci-workflows/.github/actions/rust-edition-policy
 
       - name: Prepare strict Rust scopes
         if: inputs.strict-suites != ''

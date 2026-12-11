@@ -141,6 +141,37 @@ native Linux X64. Use checkout-submodules, apt-packages, and the strict Python
 location inputs only where needed. Ordinary Rust jobs without strict scopes
 retain the existing setup.
 
+## Mandatory Rust edition
+
+Routine Rust CI enforces edition `2024` for every Git-tracked package manifest
+in the caller checkout, including independent crates and packages outside
+selected compilation scopes. Explicit `edition = "2024"` and inherited
+`edition.workspace = true` from a tracked workspace both qualify. An omitted
+edition means 2015. Invalid or unresolved manifests fail with their paths.
+Generated, untracked, dependency-cache and injected provider files are not
+scanned; Git submodules are independent repositories.
+
+An intentionally historical test fixture may use an exact, edition-bound,
+reviewable exception in `.github/rust-edition-exceptions.toml`:
+
+```toml
+[manifest."tests/fixtures/old-project/Cargo.toml"]
+edition = "2018"
+reason = "Exercises migration of an existing Rust 2018 project"
+```
+
+No directory-wide or wildcard exemptions are supported. Stale or mismatched
+entries fail, so remove an exception when its fixture is migrated or removed.
+Do not exempt application or library crates merely to pass CI.
+
+The native check is used by the strict cache-policy action, non-strict routine
+Linux X64 Rust jobs, the standalone Rust dependency workflow, and the local
+Rust CI planner. Custom Linux X64 CI that does not use any of those entrypoints
+can call the pinned `.github/actions/rust-edition-policy` composite immediately
+after checkout, once per candidate. It does not compile or resolve dependencies.
+Run it manually
+from the caller root using `bash /path/to/ci-workflows/policy-wasm/host.sh rust-edition`.
+
 ## Mandatory Rust dependency consolidation
 
 The shared [`.github/actions/rust-dependency-quality`](.github/actions/rust-dependency-quality/action.yml)
