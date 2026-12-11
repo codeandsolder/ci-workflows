@@ -40,7 +40,8 @@ fn discovery_uses_tracked_existing_regular_sources_and_preserves_extension_rules
     git(root, &["add", "-A"])?;
     fs::remove_file(root.join("removed.java"))?;
     fixture.write("Generated.java", "untracked")?;
-    let actual = detect(root)?;
+    let discovery = detect(root, None)?;
+    let actual = &discovery.sources;
     assert_eq!(actual["rust"], ["src/main.rs"]);
     assert_eq!(actual["java"], ["ghidra_scripts/UEFI Helper.java"]);
     assert_eq!(actual["shell"], ["scripts/release", "tools/check.bash"]);
@@ -48,7 +49,119 @@ fn discovery_uses_tracked_existing_regular_sources_and_preserves_extension_rules
     assert_eq!(actual["javascript"], ["public/index.js"]);
     assert_eq!(actual["python"], ["ci/check.py"]);
     assert_eq!(actual["wgsl"], ["shader.wgsl"]);
-    assert_eq!(report(&actual)["has_javascript"], true);
+    assert_eq!(report(&discovery)["has_javascript"], true);
+    Ok(())
+}
+
+fn git_text(root: &Path, args: &[&str]) -> Result<String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()?;
+    if !output.status.success() {
+        return Err("fixture Git command failed".into());
+    }
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+fn commit(root: &Path, message: &str) -> Result<String> {
+    git(root, &["add", "-A"])?;
+    git(root, &["commit", "-qm", message])?;
+    git_text(root, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn upstream_scope_checks_all_downstream_changes_across_commits_and_renames() -> Result<()> {
+    let fixture = Fixture::create()?;
+    let root = fixture.root();
+    git(root, &["init", "-q"])?;
+    git(root, &["config", "user.name", "CI fixture"])?;
+    git(root, &["config", "user.email", "fixture@example.invalid"])?;
+    git(root, &["config", "commit.gpgsign", "false"])?;
+    for (name, body) in [
+        ("legacy.sh", "inherited"),
+        ("tools/change.sh", "original"),
+        ("tools/rename.sh", "original"),
+        ("tools/delete.sh", "original"),
+        ("shader/common.wgsl", "original"),
+        ("shader/module.wgsl", "original"),
+        ("shader/deleted.wgsl", "original"),
+    ] {
+        fixture.write(name, body)?;
+    }
+    let older = commit(root, "upstream")?;
+    fixture.write("upstream-new.sh", "inherited")?;
+    let baseline = commit(root, "updated upstream")?;
+    fixture.write("tools/change.sh", "downstream")?;
+    git(root, &["mv", "tools/rename.sh", "tools/renamed space\n.sh"])?;
+    git(root, &["rm", "tools/delete.sh", "shader/deleted.wgsl"])?;
+    fixture.write("shader/module.wgsl", "modified")?;
+    fixture.write("tools/extensionless", "#!/bin/sh\ntrue")?;
+    commit(root, "first downstream change")?;
+    fixture.write("outside/extra.py", "pass")?;
+    commit(root, "second downstream change")?;
+    fixture.write("untracked.sh", "ignored")?;
+    let scoped = detect(root, Some(&baseline))?;
+    assert_eq!(
+        scoped.sources["shell"],
+        [
+            "tools/change.sh",
+            "tools/extensionless",
+            "tools/renamed space\n.sh"
+        ]
+    );
+    assert_eq!(scoped.sources["python"], ["outside/extra.py"]);
+    assert_eq!(scoped.sources["wgsl"], ["shader/module.wgsl"]);
+    assert_eq!(
+        scoped.tracked_wgsl,
+        ["shader/common.wgsl", "shader/module.wgsl"]
+    );
+    assert!(scoped.validate_wgsl);
+    assert!(detect(root, Some(&older))?.sources["shell"].contains(&"upstream-new.sh".to_owned()));
+    assert!(detect(root, None)?.sources["shell"].contains(&"legacy.sh".to_owned()));
+    fixture.write(
+        WGSL_CONFIG,
+        r#"{"format":1,"modules":[],"negative_tests":[]}"#,
+    )?;
+    commit(root, "change shader composition")?;
+    let config_changed = detect(root, Some(&baseline))?;
+    assert_eq!(config_changed.sources["wgsl"], config_changed.tracked_wgsl);
+    for invalid in [
+        "HEAD",
+        &baseline[..12],
+        "0000000000000000000000000000000000000000",
+    ] {
+        assert!(detect(root, Some(invalid)).is_err());
+    }
+    let unrelated = git_text(root, &["commit-tree", "HEAD^{tree}", "-m", "unrelated"])?;
+    assert!(detect(root, Some(&unrelated)).is_err());
+    Ok(())
+}
+
+#[test]
+fn shader_deletion_and_composition_only_changes_trigger_validation() -> Result<()> {
+    let fixture = Fixture::create()?;
+    let root = fixture.root();
+    git(root, &["init", "-q"])?;
+    git(root, &["config", "user.name", "CI fixture"])?;
+    git(root, &["config", "user.email", "fixture@example.invalid"])?;
+    git(root, &["config", "commit.gpgsign", "false"])?;
+    fixture.write("inherited.wgsl", "inherited")?;
+    let baseline = commit(root, "upstream")?;
+    assert!(!detect(root, Some(&baseline))?.validate_wgsl);
+    git(root, &["rm", "inherited.wgsl"])?;
+    commit(root, "remove shader")?;
+    let deleted = detect(root, Some(&baseline))?;
+    assert!(deleted.sources["wgsl"].is_empty());
+    assert!(deleted.validate_wgsl);
+    let no_shader = git_text(root, &["rev-parse", "HEAD"])?;
+    fixture.write(
+        WGSL_CONFIG,
+        r#"{"format":1,"modules":[],"negative_tests":[]}"#,
+    )?;
+    commit(root, "composition only")?;
+    assert!(detect(root, Some(&no_shader))?.validate_wgsl);
     Ok(())
 }
 

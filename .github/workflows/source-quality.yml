@@ -3,6 +3,10 @@ name: Shared source quality modules
 on:
   workflow_call:
     inputs:
+      upstream-baseline:
+        description: Optional full commit ID of the inherited upstream ancestor; check all downstream changes
+        type: string
+        default: ""
       java:
         description: Enforce shared PMD rules when Java is tracked
         type: boolean
@@ -43,6 +47,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.upstream-baseline != '' && '0' || '1' }}
       - name: Checkout shared language modules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,6 +78,7 @@ jobs:
         uses: ./.shared-language-quality/.github/actions/detect-languages
         with:
           source-root: ${{ github.workspace }}
+          upstream-baseline: ${{ inputs.upstream-baseline }}
           manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Check tracked shell sources
         if: ${{ !cancelled() && steps.detect.outcome == 'success' && inputs.shell && steps.detect.outputs.has-shell == 'true' }}
@@ -90,6 +96,7 @@ jobs:
         uses: codeandsolder/rust-skills2/.github/actions/python-strict@ec981ca3b9a8d582b1e037d0d49d5e59e4162bc3 # ci-policy
         with:
           ban-python-outside-ci: "false"
+          source-manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Resolve quarantined compiler for WGSL
         id: wgsl-compiler
         if: ${{ success() && steps.detect.outcome == 'success' && inputs.wgsl && steps.detect.outputs.has-wgsl == 'true' }}
