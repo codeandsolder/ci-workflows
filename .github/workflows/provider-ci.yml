@@ -161,6 +161,14 @@ jobs:
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         id: bundle
         run: bash policy-wasm/package.sh verify "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" "${{ steps.compiler.outputs.channel }}"
+      - name: Retain WASI compiler output for reproducibility diagnosis
+        if: ${{ failure() && steps.classify.outputs.portable-policy == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci-policy-reproducibility
+          path: ${{ runner.temp }}/ci-policy/wasm32-wasip1/release/ci-policy.wasm
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Exercise the raw compiler output
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         run: bash policy-wasm/run.sh "$RUNNER_TEMP/ci-policy/wasm32-wasip1/release/ci-policy.wasm" sccache . "" codeandsolder/ci-workflows
