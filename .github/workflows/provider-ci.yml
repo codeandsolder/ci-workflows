@@ -78,20 +78,20 @@ jobs:
         if: ${{ steps.classify.outputs.clone-regression-smoke == 'true' }}
         uses: ./.github/actions/clone-regression-test
       - name: Isolate the candidate compiler cache daemon
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         run: echo "SCCACHE_SERVER_UDS=$RUNNER_TEMP/ci-compiler-sccache.sock" >> "$GITHUB_ENV"
       - uses: ./.github/actions/resolve-rust-toolchain
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         id: compiler
       - uses: ./.github/actions/install-rust-toolchain
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         with:
           toolchain: ${{ steps.compiler.outputs.channel }}
           targets: wasm32-wasip1,x86_64-unknown-linux-musl
           components: clippy,rustfmt
           select: "true"
       - name: Setup mandatory sccache
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         uses: ./.github/actions/setup-sccache
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
@@ -515,7 +515,7 @@ jobs:
       command: |
         cross_binary=$(bash languages/tools/install.sh cross "$RUNNER_TEMP/cross")
         export PATH="$(dirname "$cross_binary"):$PATH"
-        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge@sha256:f0d77224c7cd08b4c9ea2481624b50906da709eeacb1629ccada38be718e4fad
+        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge@sha256:2549888098dccd78864e5b271f4c813ad1880eeeca2f3275722e85037dc24ba1
         cd smoke-cache
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-a" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-b" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
@@ -560,7 +560,7 @@ jobs:
 
   tool-bundle:
     name: Validate release tool bundle
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
       identity: ${{ steps.recipe.outputs.identity }}
@@ -648,7 +648,7 @@ jobs:
     name: Publish validated shared CI release
     needs: [terminal, tool-bundle]
     if: always() && !cancelled() && needs.terminal.result == 'success' && needs.tool-bundle.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write

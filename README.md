@@ -838,7 +838,9 @@ first-party tools using mandatory sccache and verifies each executable.
 Successful main CI publishes an immutable `ci-tools-<recipe SHA256>` release,
 then a versioned provider release and advances `ci-release`. Consumers select
 the tool bundle from the exact provider checkout, not a mutable "latest" asset
-or a separate tool version list. Candidate provider validation explicitly
+or a separate tool version list. Use the same published bundle for ripgrep
+(`rg`) and ShellCheck in caller validation; do not rely on the hosted
+runner having a distribution package index. Candidate provider validation explicitly
 builds its not-yet-published inputs; consumers never fall back to such a build.
 
 ### Automated lockfile security repair
