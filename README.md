@@ -59,7 +59,21 @@ on a no-source skip.
 
 ## Conditional shell, JavaScript, WGSL and Actions quality
 
-The source-only reusable workflow (.github/workflows/source-quality.yml) now discovers tracked source and conditionally runs Java PMD, ShellCheck, shfmt syntax checking, Oxlint correctness and headless Naga WGSL validation, all in one Linux runner. Rust-first repositories already using strict Ruff/ty must not duplicate that check; Python-first repositories can opt in to the same pinned action. Shell formatting is opt-in until consumer formatting debt is resolved. The existing reusable workflow-concurrency policy also runs pinned actionlint in its own existing runner. The language modules README has the consumer invocation contract, source-composition rules and version pins.
+The source-only reusable workflow (.github/workflows/source-quality.yml) now discovers tracked source and conditionally runs Java PMD, ShellCheck, shfmt syntax checking, a default-on JavaScript/TypeScript prohibition (Oxlint for explicit exceptions) and headless Naga WGSL validation, all in one Linux runner. Rust-first repositories already using strict Ruff/ty must not duplicate that check; Python-first repositories can opt in to the same pinned action. Shell formatting is opt-in until consumer formatting debt is resolved. The existing reusable workflow-concurrency policy also runs pinned actionlint in its own existing runner. The language modules README has the consumer invocation contract, source-composition rules and version pins.
+
+### No JavaScript or TypeScript by default
+
+The shared source-quality job fails if the caller Git index contains any
+`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx` file
+(case-insensitive). Tests, CI scripts, vendored and checked-in generated
+sources are included; untracked generated bindings and build artifacts
+are not. There are no path exemptions or historical baselines. This
+cheap index check runs before language tooling, with the same rule in
+the local CI adapter. Only an explicit `ban-javascript: false` workflow
+input permits JS/TS; `javascript: false` alone does not. Where the ban is
+explicitly disabled, the existing Oxlint correctness module remains
+enabled by default. This is a tracked source-file gate, not an embedded
+script parser.
 
 ## Two-tier Rust CI and stale-run cancellation
 
