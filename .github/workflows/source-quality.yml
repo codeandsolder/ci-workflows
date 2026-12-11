@@ -78,7 +78,7 @@ jobs:
           manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Strict Ruff and ty for standalone Python projects
         if: ${{ !cancelled() && steps.detect.outcome == 'success' && inputs.python-quality && steps.detect.outputs.has-python == 'true' }}
-        uses: codeandsolder/rust-skills2/.github/actions/python-strict@fbdeb18fb4e25056d0470b48966e40a15ade344e # ci-policy
+        uses: codeandsolder/rust-skills2/.github/actions/python-strict@bf394b910daa5e9492dd1c0e7d692983c912cda5 # ci-policy
         with:
           ban-python-outside-ci: "false"
       - name: Resolve quarantined compiler for WGSL
@@ -124,7 +124,7 @@ jobs:
       - name: Set up Gradle for PMD
         id: gradle
         if: ${{ success() && steps.jdk.outcome == 'success' }}
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@9de80aa3c95575db3e2f0b073e31fbed0151b9b6 # v6.5.0
         with:
           gradle-version: '9.9.4'
           cache-disabled: ${{ github.event.repository.private }}
