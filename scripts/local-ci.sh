@@ -190,7 +190,18 @@ source_job() {
     local manifest="$scratch/languages-$ref.json" binary channel
     local -a format
     resolve_contract "$shared/.github/workflows/source-quality.yml"
-    only_inputs java shell shell-format javascript wgsl python-quality
+    local ban_javascript=false
+    local -a quality_inputs=(java shell shell-format javascript wgsl python-quality)
+    # The local adapter executes the exact pinned provider contract. Older
+    # immutable workflow revisions predate this input; do not invent it.
+    if jq -e '.inputs | has("ban-javascript")' <<<"$contract" >/dev/null; then
+        quality_inputs+=(ban-javascript)
+        ban_javascript=$(input ban-javascript)
+    fi
+    only_inputs "${quality_inputs[@]}"
+    if [[ "$ban_javascript" == true ]]; then
+        bash "$shared/.github/actions/no-javascript/check.sh" "$root"
+    fi
     (cd "$root" && bash "$shared/policy-wasm/host.sh" detect-languages "$manifest")
     if [[ "$(input java)" == true ]] && jq -e .has_java "$manifest" >/dev/null; then fail "Java quality host adapter unavailable"; fi
     if [[ "$(input shell)" == true ]] && jq -e .has_shell "$manifest" >/dev/null; then
@@ -201,7 +212,7 @@ source_job() {
         if [[ "$(input shell-format)" == true ]]; then format=(--format); fi
         bash "$shared/policy-wasm/host.sh" run-quality shfmt "$manifest" "$binary" "${format[@]}"
     fi
-    if [[ "$(input javascript)" == true ]] && jq -e .has_javascript "$manifest" >/dev/null; then
+    if [[ "$ban_javascript" == false && "$(input javascript)" == true ]] && jq -e .has_javascript "$manifest" >/dev/null; then
         binary=$(quality_tool oxlint)
         bash "$shared/policy-wasm/host.sh" run-quality javascript "$manifest" "$binary"
     fi

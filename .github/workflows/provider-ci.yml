@@ -50,6 +50,9 @@ jobs:
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+      - name: Exercise default-on JavaScript prohibition
+        if: ${{ steps.classify.outputs.source-quality-smoke == 'true' }}
+        uses: ./.github/actions/no-javascript-test
       - uses: ./.github/actions/resolve-rust-toolchain
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - name: Enforce Rust CI sccache rules on provider workflows
@@ -416,6 +419,9 @@ jobs:
     with:
       shell-format: false
       python-quality: false
+      # Transitional self-hosting exception for the existing provider Node
+      # harnesses. Consumer defaults remain strict; remove after migration.
+      ban-javascript: false
 
   renovate-validator:
     if: ${{ needs.selection.outputs.renovate-policy-check == 'true' }}
