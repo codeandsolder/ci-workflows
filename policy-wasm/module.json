@@ -2,5 +2,5 @@
   "format": 2,
   "compiler": "nightly-2026-12-03",
   "source_sha256": "993da4857d8cd41e9171c9f8a3243f028e62d6f4af3d32bfa4435b0a1fc61bf3",
-  "wasm_sha256": "e40458522cf3c43e9c37453767881be524899a6864ccfcd0ee3aa6e32766b423"
+  "wasm_sha256": "cd1a70da75de818998e01657b07921fb7d8e4e29b7d389d8f95be830025c581a"
 }
