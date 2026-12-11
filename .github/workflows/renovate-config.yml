@@ -30,4 +30,4 @@ jobs:
               configs+=("$preset")
             fi
           done
-          npx --yes --package=renovate@45.28.3 renovate-config-validator "${configs[@]}"
+          npx --yes --package=renovate@45.28.5 renovate-config-validator "${configs[@]}"
