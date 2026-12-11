@@ -1,6 +1,6 @@
 {
   "format": 1,
   "compiler": "nightly-2026-12-03",
-  "source_sha256": "09d0ac98e78a06f84d8d3a4e2b527e14d13c1e7c57e3598c2cfd9bb3fb404b4c",
-  "host_sha256": "cd4cdbfcef4afc2a847f84d10076d79da0394efbabfd858100216eaa32dd5779"
+  "source_sha256": "f8795968d7b0be1c64e17e490d41cadf47e964cb6cd1aa025809bf81ab1fc715",
+  "host_sha256": "addf709064db25d83dbe146b8b715b99406596c69250cf6601548476065e4c70"
 }
