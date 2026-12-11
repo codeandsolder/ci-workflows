@@ -59,7 +59,21 @@ on a no-source skip.
 
 ## Conditional shell, JavaScript, WGSL and Actions quality
 
-The source-only reusable workflow (.github/workflows/source-quality.yml) now discovers tracked source and conditionally runs Java PMD, ShellCheck, shfmt syntax checking, Oxlint correctness and headless Naga WGSL validation, all in one Linux runner. Rust-first repositories already using strict Ruff/ty must not duplicate that check; Python-first repositories can opt in to the same pinned action. Shell formatting is opt-in until consumer formatting debt is resolved. The existing reusable workflow-concurrency policy also runs pinned actionlint in its own existing runner. The language modules README has the consumer invocation contract, source-composition rules and version pins.
+The source-only reusable workflow (.github/workflows/source-quality.yml) now discovers tracked source and conditionally runs Java PMD, ShellCheck, shfmt syntax checking, a default-on JavaScript/TypeScript prohibition (Oxlint for explicit exceptions) and headless Naga WGSL validation, all in one Linux runner. Rust-first repositories already using strict Ruff/ty must not duplicate that check; Python-first repositories can opt in to the same pinned action. Shell formatting is opt-in until consumer formatting debt is resolved. The existing reusable workflow-concurrency policy also runs pinned actionlint in its own existing runner. The language modules README has the consumer invocation contract, source-composition rules and version pins.
+
+### No JavaScript or TypeScript by default
+
+The shared source-quality job fails if the caller Git index contains any
+`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx` file
+(case-insensitive). Tests, CI scripts, vendored and checked-in generated
+sources are included; untracked generated bindings and build artifacts
+are not. There are no path exemptions or historical baselines. This
+cheap index check runs before language tooling, with the same rule in
+the local CI adapter. Only an explicit `ban-javascript: false` workflow
+input permits JS/TS; `javascript: false` alone does not. Where the ban is
+explicitly disabled, the existing Oxlint correctness module remains
+enabled by default. This is a tracked source-file gate, not an embedded
+script parser.
 
 ## Two-tier Rust CI and stale-run cancellation
 
@@ -240,7 +254,7 @@ invalid PR-target group identity and unsafe mixed-event groups. Pure
 PR-close cleanup, workflow_call-only, release-only and non-PR workflows
 do not require PR supersession. Test fixtures and the provider's own hosted
 check are the frozen, independently derived 56-case WASI fixtures in
-[policy-wasm/concurrency.test.mjs](policy-wasm/concurrency.test.mjs) and
+[policy-wasm/boundary.test.sh](policy-wasm/boundary.test.sh) and
 [policy-wasm/fixtures/concurrency.json](policy-wasm/fixtures/concurrency.json),
 with a standalone gate at .github/workflows/provider-ci.yml.
 No Python runtime is required for workflow cancellation tests.
@@ -358,9 +372,9 @@ if a merge queue is used. Do not infer the required gate set from whichever
 checks happened to report. Use the full reviewed set of exact context names.
 
 ```bash
-node scripts/native-renovate-automerge.mjs plan codeandsolder/REPO MERGED_PR \\
+bash policy-wasm/host.sh native-automerge plan codeandsolder/REPO MERGED_PR \\
   'CI merge gate / Verify expected job results'
-node scripts/native-renovate-automerge.mjs apply codeandsolder/REPO MERGED_PR \\
+bash policy-wasm/host.sh native-automerge apply codeandsolder/REPO MERGED_PR \\
   'CI merge gate / Verify expected job results'
 ```
 
@@ -382,7 +396,7 @@ first; never leave native Renovate automerge without enforced checks.
 
 ## Coordinated strict policy promotion
 
-The provider consumes one immutable rust-skills2 revision for both integrated Rust and standalone Python quality. Promote the two pins in a single tested provider PR with `node scripts/promote-strict-policy.mjs /path/to/rust-skills2 MERGED_SHA` after fetching rust-skills2 main. The provider-local Renovate exception prevents independent Python-action digest bumps and reciprocal provider-only commit churn. Other consumers and other dependency updates still use normal CI-gated Renovate automerge.
+The provider consumes one immutable rust-skills2 revision for both integrated Rust and standalone Python quality. Promote the two pins in a single tested provider PR with `bash policy-wasm/host.sh strict-policy-pin /path/to/rust-skills2 MERGED_SHA` after fetching rust-skills2 main. The provider-local Renovate exception prevents independent Python-action digest bumps and reciprocal provider-only commit churn. Other consumers and other dependency updates still use normal CI-gated Renovate automerge.
 
 ## Renovate: one fleet policy, small consumer exceptions
 
@@ -687,7 +701,7 @@ Before publishing a new private CI caller, use the installation's authenticated
 GitHub CLI (on the controller, not in the PR's unprivileged CI job):
 
 ```sh
-node scripts/runner-availability.mjs require codeandsolder/REPO self-hosted Linux X64 local-ci
+bash policy-wasm/host.sh runner-availability require codeandsolder/REPO self-hosted Linux X64 local-ci
 ```
 
 An idle or busy *online* matching registration is sufficient for admission.
@@ -695,7 +709,7 @@ No registration or offline-only matches fail admission. Never substitute a
 public hosted runner for a private missing capability.
 
 ```sh
-node scripts/runner-availability.mjs audit
+bash policy-wasm/host.sh runner-availability audit
 ```
 
 The read-only fleet scan expands queued and running workflow records into actual
@@ -711,7 +725,7 @@ registrations for custom selectors. See
 [portable runner policy](policy-wasm/RUNNER_ADMISSION.md) for the JSON contract,
 semantics and parity tests.
 
-Contribution-only forks (Anubis, Hayro) are excluded from automatic fleet maintenance and runner admission through `scripts/fleet-scope.mjs`. Do not onboard or update their CI except for upstream-directed contribution work.
+Contribution-only forks (Anubis, Hayro) are excluded from automatic fleet maintenance and runner admission through `policy-wasm/src/host/fleet_scope.rs`. Do not onboard or update their CI except for upstream-directed contribution work.
 
 ## Upstream-tracking forks
 
@@ -826,7 +840,7 @@ The provider has one authoritative validation workflow. It uses a single seven-d
 
 ### Fleet dependency reports
 
-Run `node scripts/fleet-dependency-report.mjs OWNER OUTPUT_DIRECTORY [REPOSITORY ...]` with an authenticated GitHub CLI. By default it inventories non-archived repositories whose primary language is Rust; explicit repository names allow focused checks. It prefers the newest usable default-branch scan and falls back to a pull-request scan, keeping workspace reports at one source revision. Public reports come from dependency-health artifacts; private reports and artifact-upload failures are recovered from job logs. The output `reports.json` includes the source run, branch, revision, workspace directory, raw findings, deduplicated counts, and unavailable reports. `latestCandidateSha` identifies newer CI without a usable scan; a zero is reported only for a valid scanner result. The inventory is bounded to recent workflow runs and the artifact API's latest page, so absence is not proof of no historical scan. Store this output outside the checkout.
+Run `bash policy-wasm/host.sh fleet-dependency-report OWNER OUTPUT_DIRECTORY [REPOSITORY ...]` with an authenticated GitHub CLI. By default it inventories non-archived repositories whose primary language is Rust; explicit repository names allow focused checks. It prefers the newest usable default-branch scan and falls back to a pull-request scan, keeping workspace reports at one source revision. Public reports come from dependency-health artifacts; private reports and artifact-upload failures are recovered from job logs. The output `reports.json` includes the source run, branch, revision, workspace directory, raw findings, deduplicated counts, and unavailable reports. `latestCandidateSha` identifies newer CI without a usable scan; a zero is reported only for a valid scanner result. The inventory is bounded to recent workflow runs and the artifact API's latest page, so absence is not proof of no historical scan. Store this output outside the checkout.
 
 ### Shared CI executable release
 

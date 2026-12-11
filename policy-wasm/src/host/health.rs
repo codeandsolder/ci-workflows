@@ -17,7 +17,7 @@ const ENROLLED: [&str; 10] = [
 const REPO: &str = "codeandsolder/ci-workflows";
 const TITLE: &str = "Upstream tracking fleet health";
 fn gh(args: &[&str]) -> Result<String> {
-    checked("gh", command("gh", args, None)?)
+    super::github::gh(args, 90)
 }
 fn api(args: &[&str]) -> Result<Value> {
     Ok(serde_json::from_str(&gh(args)?)?)

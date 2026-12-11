@@ -14,7 +14,12 @@ on:
         description: Also enforce shfmt formatting (syntax validation is always on for shell)
         type: boolean
         default: false
+      ban-javascript:
+        description: Reject all tracked JavaScript and TypeScript source files, including tests and CI tooling
+        type: boolean
+        default: true
       javascript:
+        description: Enforce Oxlint correctness only when JavaScript is explicitly permitted
         type: boolean
         default: true
       wgsl:
@@ -47,6 +52,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/detect-languages
+            .github/actions/no-javascript
             .github/actions/shell-quality
             .github/actions/javascript-quality
             .github/actions/setup-sccache
@@ -59,6 +65,9 @@ jobs:
             languages/wgsl
             languages/java
           sparse-checkout-cone-mode: false
+      - name: Reject tracked JavaScript and TypeScript
+        if: inputs.ban-javascript
+        uses: ./.shared-language-quality/.github/actions/no-javascript
       - name: Detect tracked source languages
         id: detect
         uses: ./.shared-language-quality/.github/actions/detect-languages
@@ -72,7 +81,7 @@ jobs:
           manifest: ${{ runner.temp }}/shared-quality-languages.json
           shell-format: ${{ inputs.shell-format }}
       - name: Check tracked JavaScript and TypeScript
-        if: ${{ !cancelled() && steps.detect.outcome == 'success' && inputs.javascript && steps.detect.outputs.has-javascript == 'true' }}
+        if: ${{ !cancelled() && steps.detect.outcome == 'success' && !inputs.ban-javascript && inputs.javascript && (steps.detect.outputs.javascript-count != '0' || steps.detect.outputs.typescript-count != '0') }}
         uses: ./.shared-language-quality/.github/actions/javascript-quality
         with:
           manifest: ${{ runner.temp }}/shared-quality-languages.json
