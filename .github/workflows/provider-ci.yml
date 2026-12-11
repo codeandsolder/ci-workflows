@@ -419,9 +419,6 @@ jobs:
     with:
       shell-format: false
       python-quality: false
-      # Transitional self-hosting exception for the existing provider Node
-      # harnesses. Consumer defaults remain strict; remove after migration.
-      ban-javascript: false
 
   renovate-validator:
     if: ${{ needs.selection.outputs.renovate-policy-check == 'true' }}
