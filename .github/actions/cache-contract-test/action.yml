@@ -1,0 +1,10 @@
+name: Test cache identity and runner routing
+description: Exercise real shell cache keys and workflow admission without compiling Rust
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        bash "$GITHUB_ACTION_PATH/../../scripts/check-runner-routing.sh"
+        bash "$GITHUB_ACTION_PATH/../../scripts/test-public-cache-key.sh"

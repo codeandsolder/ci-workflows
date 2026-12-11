@@ -382,7 +382,7 @@ first; never leave native Renovate automerge without enforced checks.
 
 ## Coordinated strict policy promotion
 
-The provider consumes one immutable rust-skills2 revision for both integrated Rust and standalone Python quality. Promote the two pins in a single tested provider PR with `node scripts/promote-strict-policy.mjs /path/to/rust-skills2 MERGED_SHA` after fetching rust-skills2 main. The provider-local Renovate exception prevents independent Python-action digest bumps and reciprocal provider-only commit churn. Other consumers and other dependency updates still use normal CI-gated Renovate automerge.
+The provider consumes one immutable rust-skills2 revision for both integrated Rust and standalone Python quality. Promote the two pins in a single tested provider PR with `bash scripts/promote-strict-policy.sh /path/to/rust-skills2 MERGED_SHA` after fetching rust-skills2 main. The provider-local Renovate exception prevents independent Python-action digest bumps and reciprocal provider-only commit churn. Other consumers and other dependency updates still use normal CI-gated Renovate automerge.
 
 ## Renovate: one fleet policy, small consumer exceptions
 

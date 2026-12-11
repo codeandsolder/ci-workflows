@@ -44,7 +44,7 @@ jobs:
         id: classify
         run: |
           "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json provider-scope
-      - run: node scripts/promote-strict-policy.mjs
+      - run: bash scripts/promote-strict-policy.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
@@ -73,21 +73,20 @@ jobs:
           cargo metadata --locked --no-deps --format-version 1 \
             --manifest-path "$caller/.shared-language-quality/languages/wgsl/Cargo.toml" \
             > "$RUNNER_TEMP/nested-wgsl-metadata.json"
-          node -e 'const assert = require("node:assert/strict"); const metadata = require(process.argv[1]); assert.equal(metadata.packages.length, 1); assert.equal(metadata.packages[0].name, "shared-ci-wgsl-quality"); assert.equal(metadata.workspace_root, metadata.packages[0].manifest_path.replace(/\/Cargo.toml$/, ""));' \
-            "$RUNNER_TEMP/nested-wgsl-metadata.json"
+          jq -e '.packages | length == 1' "$RUNNER_TEMP/nested-wgsl-metadata.json"
+          jq -e '.packages[0].name == "shared-ci-wgsl-quality" and .workspace_root == (.packages[0].manifest_path | sub("/Cargo.toml$"; ""))' "$RUNNER_TEMP/nested-wgsl-metadata.json"
       - name: Verify shared Renovate invariants
         if: ${{ steps.classify.outputs.renovate-policy-check == 'true' }}
-        run: |
-          node scripts/check-renovate-policy.cjs
-          node --test scripts/native-renovate-automerge.test.mjs
+        uses: ./.github/actions/renovate-policy-test
+      - name: Verify native Renovate automerge
+        if: ${{ steps.classify.outputs.renovate-policy-check == 'true' }}
+        run: node --test scripts/native-renovate-automerge.test.mjs
       - name: Verify exact, renamed, existing-edit, move and advisory clones
         if: ${{ steps.classify.outputs.clone-regression-smoke == 'true' }}
         uses: ./.github/actions/clone-regression-test
       - name: Verify public/private runner selection and managed cache backends
         if: ${{ steps.classify.outputs.sccache-smoke == 'true' }}
-        run: |
-          node .github/scripts/check-runner-routing.cjs
-          node .github/scripts/test-public-cache-key.cjs
+        uses: ./.github/actions/cache-contract-test
       - name: Isolate the candidate compiler cache daemon
         if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         run: echo "SCCACHE_SERVER_UDS=$RUNNER_TEMP/ci-compiler-sccache.sock" >> "$GITHUB_ENV"

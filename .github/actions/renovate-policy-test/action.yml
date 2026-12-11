@@ -1,0 +1,7 @@
+name: Verify Renovate policy
+description: Validate actual Renovate JSON and strict pin coherence
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../../../scripts/check-renovate-policy.sh"

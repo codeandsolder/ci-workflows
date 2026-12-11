@@ -63,7 +63,7 @@
     "policy-wasm/**",
     "rust-toolchain.toml",
     "scripts/nightly-toolchain*.sh",
-    "scripts/promote-strict-policy.mjs",
+    "scripts/promote-strict-policy.sh",
     "policy-wasm/src/provider_pin.rs"
   ],
   "renovate-policy-check": [
@@ -73,7 +73,9 @@
     "renovate-upstream-fork.json",
     "renovate-native-automerge.json",
     "scripts/native-renovate-automerge*.mjs",
-    "scripts/check-renovate-policy.cjs",
+    "scripts/check-renovate-policy.sh",
+    "scripts/check-renovate-policy.jq",
+    ".github/actions/renovate-policy-test/**",
     ".github/workflows/renovate-config.yml",
     "languages/tools/**"
   ],
@@ -125,9 +127,10 @@
     ".github/actions/rust-test-impact/**",
     ".github/actions/setup-sccache/**",
     ".github/actions/workflow-concurrency-policy/**",
-    ".github/scripts/check-runner-routing.cjs",
+    ".github/scripts/check-runner-routing.sh",
+    ".github/actions/cache-contract-test/**",
     ".github/scripts/test-cross-cache-stats.sh",
-    ".github/scripts/test-public-cache-key.cjs",
+    ".github/scripts/test-public-cache-key.sh",
     ".github/workflows/rust-sccache.yml",
     "languages/tools/**",
     "rust-toolchain.toml",
