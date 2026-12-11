@@ -527,7 +527,7 @@ jobs:
       command: |
         cross_binary=$(bash languages/tools/install.sh cross "$RUNNER_TEMP/cross")
         export PATH="$(dirname "$cross_binary"):$PATH"
-        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge@sha256:f0d77224c7cd08b4c9ea2481624b50906da709eeacb1629ccada38be718e4fad
+        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge@sha256:2549888098dccd78864e5b271f4c813ad1880eeeca2f3275722e85037dc24ba1
         cd smoke-cache
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-a" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-b" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
