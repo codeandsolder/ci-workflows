@@ -86,6 +86,7 @@ git_tool() {
         install -m 755 "$tmp/install/bin/$tool" "$destination/$tool"
     )
 }
+release rg BurntSushi/ripgrep 16.0.0 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0 'ripgrep-{tag}-x86_64-unknown-linux-musl.tar.gz' rg
 release shellcheck koalaman/shellcheck v0.12.0 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 'shellcheck-{tag}.linux.x86_64.tar.xz' shellcheck
 release shfmt mvdan/sh v3.15.0 f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41 'shfmt_{tag}_linux_amd64' shfmt
 release oxlint oxc-project/oxc oxlint_v1.97.0 4bec99880b5826776df4e1bf46f51c80258bd4807281e4bd6a0dba4212dbcef2 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint:oxlint-x86_64-unknown-linux-gnu
