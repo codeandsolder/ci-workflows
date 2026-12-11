@@ -52,15 +52,7 @@ jobs:
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - name: Exercise default-on JavaScript prohibition
         if: ${{ steps.classify.outputs.source-quality-smoke == 'true' }}
-        run: |
-          set -euo pipefail
-          bash .github/actions/no-javascript/test.sh
-          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json ci-plan contract .github/workflows/source-quality.yml '{}' |
-            jq -e '.inputs["ban-javascript"] == true'
-          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json ci-plan contract .github/workflows/source-quality.yml '{"ban-javascript":"false"}' |
-            jq -e '.inputs["ban-javascript"] == false'
-          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json ci-plan contract .github/workflows/source-quality.yml '{"javascript":"false"}' |
-            jq -e '.inputs["ban-javascript"] == true and .inputs.javascript == false'
+        uses: ./.github/actions/no-javascript-test
       - uses: ./.github/actions/resolve-rust-toolchain
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - name: Enforce Rust CI sccache rules on provider workflows

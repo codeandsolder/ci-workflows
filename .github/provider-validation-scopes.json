@@ -150,6 +150,7 @@
     ".github/actions/install-rust-toolchain/**",
     ".github/actions/javascript-quality/**",
     ".github/actions/no-javascript/**",
+    ".github/actions/no-javascript-test/**",
     ".github/actions/resolve-rust-toolchain/**",
     ".github/actions/setup-sccache/**",
     ".github/actions/shell-quality/**",

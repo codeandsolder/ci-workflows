@@ -67,8 +67,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Reject tracked JavaScript and TypeScript
         if: inputs.ban-javascript
-        shell: bash
-        run: bash .shared-language-quality/.github/actions/no-javascript/check.sh "$GITHUB_WORKSPACE"
+        uses: ./.shared-language-quality/.github/actions/no-javascript
       - name: Detect tracked source languages
         id: detect
         uses: ./.shared-language-quality/.github/actions/detect-languages
