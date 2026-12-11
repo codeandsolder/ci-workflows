@@ -78,7 +78,7 @@ jobs:
           manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Strict Ruff and ty for standalone Python projects
         if: ${{ !cancelled() && steps.detect.outcome == 'success' && inputs.python-quality && steps.detect.outputs.has-python == 'true' }}
-        uses: codeandsolder/rust-skills2/.github/actions/python-strict@bf394b910daa5e9492dd1c0e7d692983c912cda5 # ci-policy
+        uses: codeandsolder/rust-skills2/.github/actions/python-strict@ec981ca3b9a8d582b1e037d0d49d5e59e4162bc3 # ci-policy
         with:
           ban-python-outside-ci: "false"
       - name: Resolve quarantined compiler for WGSL
