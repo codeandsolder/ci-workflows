@@ -3,7 +3,7 @@
 # No workflow decisions in shell: use the pinned provider contracts and their
 # existing native validation entrypoints. Unsupported capabilities fail closed.
 set -euo pipefail
-[[ $# -ge 4 ]] || { echo "usage: $0 BASE_SHA TARGET_BRANCH RUST_SKILLS2_REPO CI_WORKFLOWS_REPO [--native-context OUTPUT] [REQUIRED_KIND...]" >&2; exit 2; }
+[[ $# -ge 4 ]] || { echo "usage: $0 BASE_SHA TARGET_BRANCH RUST_SKILLS2_REPO CI_WORKFLOWS_REPO [--native-context OUTPUT] [--preflight] [REQUIRED_KIND...]" >&2; exit 2; }
 base=$1
 branch=$2
 skills_repo=$(realpath "$3")
@@ -20,6 +20,11 @@ if [[ ${1:-} == --native-context ]]; then
     native_context=$(realpath -m -- "$2")
     [[ ! -e "$native_context" && ! -L "$2" && -d $(dirname -- "$native_context") ]] || { echo "native context output must be new" >&2; exit 2; }
     shift 2
+fi
+preflight=false
+if [[ ${1:-} == --preflight ]]; then
+    preflight=true
+    shift
 fi
 provider=$(cd -- "$(dirname -- "$0")/.." && pwd)
 planner="$provider/policy-wasm/host.sh"
@@ -59,6 +64,11 @@ jq -c '{base,head,branch,jobs:[.jobs[]|{id,kind,ref}],skipped}' "$scratch/plan.j
 for required in "$@"; do
     jq -e --arg kind "$required" 'any(.jobs[]; .kind==$kind)' "$scratch/plan.json" >/dev/null || { echo "missing required CI operation: $required" >&2; exit 2; }
 done
+compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
+if [[ -n "$compiler_channel" ]]; then
+    [[ "$compiler_channel" == "${RUSTUP_TOOLCHAIN:-}" ]] || { echo "local compiler disagrees with exact candidate pin" >&2; exit 2; }
+    rustc +"$RUSTUP_TOOLCHAIN" -vV
+fi
 printf '{}\n' >"$scratch/results.json"
 
 fail() { printf 'local CI: %s\n' "$*" >&2; exit 2; }
@@ -167,22 +177,27 @@ strict_job() {
     compiler "$requested"
     require_input checkout-submodules false
     require_input rust-targets ""
-    native_prerequisites "$(input apt-packages)"
-    strict_policy "$strict_ref"
     directory=$(input working-directory)
     args=$(input cargo-args)
     panics=$(input allow-test-panics)
+    if [[ "$preflight" == false ]]; then
+        native_prerequisites "$(input apt-packages)"
+        strict_policy "$strict_ref"
+    elif [[ -n "$(input apt-packages)" ]]; then
+        fail "provision declared host packages before local CI"
+    fi
     if [[ "$(input dependency-quality)" == true ]]; then
         dep_ref=$(jq -r '.references["codeandsolder/ci-workflows/.github/workflows/rust-dependency-gate.yml"] // ""' <<<"$contract")
         inline_ref=$(jq -r '.references["codeandsolder/ci-workflows/.github/actions/rust-dependency-quality"] // ""' <<<"$contract")
         if [[ -n "$dep_ref" && -z "$inline_ref" ]]; then
-            (shared_checkout "$dep_ref"; metadata_dependencies "$(jq -cn --arg d "$directory" '[$d]')")
+            (shared_checkout "$dep_ref"; if [[ "$preflight" == false ]]; then metadata_dependencies "$(jq -cn --arg d "$directory" '[$d]')"; fi)
         elif [[ -n "$inline_ref" && -z "$dep_ref" ]]; then
-            (shared_checkout "$inline_ref"; dependencies "$(jq -cn --arg d "$directory" '[$d]')")
+            (shared_checkout "$inline_ref"; if [[ "$preflight" == false ]]; then dependencies "$(jq -cn --arg d "$directory" '[$d]')"; fi)
         else
             fail "ambiguous or unavailable strict dependency contract"
         fi
     fi
+    if [[ "$preflight" == true ]]; then return; fi
     RUST_SKILLS2_WORKING_DIRECTORY="$directory" RUST_SKILLS2_CARGO_ARGS="$args" \
         RUST_SKILLS2_ALLOW_TEST_PANICS="$panics" bash "$gate/scripts/strict_clippy.sh" --toolchain "$RUSTUP_TOOLCHAIN"
 }
@@ -199,6 +214,7 @@ source_job() {
         ban_javascript=$(input ban-javascript)
     fi
     only_inputs "${quality_inputs[@]}"
+    if [[ "$preflight" == true ]]; then return; fi
     if [[ "$ban_javascript" == true ]]; then
         bash "$shared/.github/actions/no-javascript/check.sh" "$root"
     fi
@@ -356,7 +372,12 @@ rust_job() {
     export STRICT_SUITES STRICT_TOOLCHAIN
     directories=$(input dependency-directories)
     if [[ -n "$STRICT_SUITES" && -n "$directories" ]]; then fail "strict suites already derive dependency directories"; fi
-    if [[ -n "$STRICT_SUITES" ]]; then strict_scope_prepare; fi
+    if [[ -n "$STRICT_SUITES" && "$preflight" == false ]]; then strict_scope_prepare; fi
+    if [[ -n "$STRICT_SUITES" && "$preflight" == true ]]; then
+        local strict_ref
+        strict_ref=$(jq -er '.checkouts[".rust-skills2-gate"] | select(.repository == "codeandsolder/rust-skills2") | .revision | strings' <<<"$contract")
+        skills_checkout "$strict_ref"
+    fi
     compiler "$(input rust-toolchain)"
     local component installed requested_components host canonical
     local -a component_list
@@ -395,6 +416,10 @@ rust_job() {
     command=$(input command)
     [[ -n "$command" || -n "$changed_commands" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" || -n "$native_action" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
+    if [[ "$preflight" == true ]]; then
+        [[ -z "$(input apt-packages)" ]] || fail "provision declared host packages before local CI"
+        return
+    fi
     if [[ -n "$STRICT_SUITES" ]]; then
         strict_scope_dependencies
         if [[ -z "$prepare" ]]; then strict_scope_phase preflight; fi
@@ -443,17 +468,20 @@ local_ci_run_job() {
         clone-regression)
             resolve_contract "$shared/.github/workflows/clone-regression.yml"
             only_inputs
+            if [[ "$preflight" == true ]]; then return; fi
             bash "$shared/.github/scripts/run-clone-regression.sh" "$root" "$scratch/clones-$ref" "$base" ""
             ;;
         quarantine)
             # The local branch-push plan owns the exact comparison SHA.
             [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
+            if [[ "$preflight" == true ]]; then return; fi
             bash "$shared/policy-wasm/host.sh" quarantine "$base" 72 auto
             ;;
         workflow-concurrency)
             resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"
             only_inputs runner
             require_input runner auto
+            if [[ "$preflight" == true ]]; then return; fi
             bash "$shared/policy-wasm/run.sh" "$shared/policy-wasm/module.json" concurrency "$root"
             binary=$(quality_tool actionlint)
             bash "$shared/languages/actionlint/run.sh" "$root" "$binary" "$shared/languages/actionlint/actionlint.yaml"
@@ -462,12 +490,14 @@ local_ci_run_job() {
             resolve_contract "$shared/.github/workflows/rust-dependency-gate.yml"
             only_inputs working-directories checkout-submodules
             require_input checkout-submodules false
+            if [[ "$preflight" == true ]]; then return; fi
             metadata_dependencies "$(input working-directories)"
             ;;
         rust-sccache) rust_job ;;
         merge-gate)
             resolve_contract "$shared/.github/workflows/merge-gate.yml"
             only_inputs needs-json expected-results
+            if [[ "$preflight" == true ]]; then return; fi
             NEEDS_JSON="$(input needs-json)" EXPECTED_RESULTS="$(input expected-results)" jq -cn 'env | {needs: .NEEDS_JSON, expected: .EXPECTED_RESULTS}' |
                 bash "$shared/policy-wasm/run.sh" "$shared/policy-wasm/module.json" merge-gate "$root"
             ;;
@@ -503,8 +533,15 @@ source "$provider/scripts/local-ci-schedule.sh"
 schedule_local_ci_jobs "$scratch/plan.json" "$scratch" "${CARGO_BUILD_JOBS:-$(nproc)}" "$source_compiles"
 
 clean_candidate
-compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
-if [[ -n "$compiler_channel" ]]; then [[ "$compiler_channel" == "$RUSTUP_TOOLCHAIN" ]]; rustc +"$RUSTUP_TOOLCHAIN" -vV; fi
+if [[ "$preflight" == true ]]; then
+    # Never emit a success receipt or full-plan validation evidence for a
+    # metadata-only run. Native-context uniqueness is still checked.
+    if [[ -n "$native_context" ]]; then
+        [[ -f "$scratch/native-context.json" ]] || fail "no routine native build context"
+    fi
+    printf 'Local CI invocation preflight passed.\n'
+    exit
+fi
 jq -n --arg compiler "$compiler_channel" --slurpfile plan "$scratch/plan.json" --slurpfile results "$scratch/results.json" \
     '{plan:$plan[0],base:$plan[0].base,head:$plan[0].head,compiler:(if $compiler=="" then null else $compiler end),results:$results[0]}' >"$scratch/report.json"
 bash "$planner" --module "$module" ci-plan verify "$scratch/report.json"

@@ -116,6 +116,18 @@ git -C "$repo" add .
 git -C "$repo" commit -qm candidate
 (
     cd "$repo"
+    # Exact same invocation and contract resolution, without execution or
+    # a receipt which could be mistaken for successful compilation.
+    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/preflight.json" --preflight source-quality quarantine rust-sccache merge-gate >"$tmp/preflight.log" 2>&1 || { cat "$tmp/preflight.log"; exit 1; }
+    [[ $(<"$tmp/preflight.log") == *'Local CI invocation preflight passed.'* ]]
+    [[ $(<"$tmp/preflight.log") != *'"verified":true'* ]]
+    [[ $(<"$tmp/preflight.log") != *'second-native-job-executed'* ]]
+    [[ ! -e "$tmp/preflight.json" && ! -e "$CARGO_TARGET_DIR/debug" ]]
+    if RUSTUP_TOOLCHAIN=nightly-2000-01-01 bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --preflight rust-sccache >"$tmp/wrong-compiler.log" 2>&1; then
+        echo 'wrong compiler accepted' >&2
+        exit 1
+    fi
+    [[ $(<"$tmp/wrong-compiler.log") == *'local compiler disagrees with exact candidate pin'* ]]
     bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/context.json" source-quality quarantine rust-sccache merge-gate >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
@@ -129,6 +141,7 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'Merge gate: all 2 dependency results match'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: nested'* ]]
+    # shellcheck disable=SC2016 # literal Markdown backticks
     [[ $(<"$tmp/pass.log") == *'Workspace: `tools/nested`'* ]]
     jq -e --arg head "$(git rev-parse HEAD)" --arg base "$base" --arg compiler "$RUSTUP_TOOLCHAIN" --arg target "$CARGO_TARGET_DIR" '
         .head==$head and .base==$base and .branch=="main" and .compiler==$compiler and
@@ -190,6 +203,12 @@ YAML
     fi
     [[ $(<"$tmp/conflict.log") == *'conflicting routine native build contexts'* ]]
     test ! -e "$tmp/conflict.json"
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/conflict-preflight.json" --preflight rust-sccache >"$tmp/conflict-preflight.log" 2>&1; then
+        echo 'conflicting native contexts accepted by preflight' >&2
+        exit 1
+    fi
+    [[ $(<"$tmp/conflict-preflight.log") == *'conflicting routine native build contexts'* ]]
+    test ! -e "$tmp/conflict-preflight.json"
     printf 'dirty\n' >>README.md
     if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider >"$tmp/dirty.log" 2>&1; then
         echo 'dirty checkout was accepted' >&2
