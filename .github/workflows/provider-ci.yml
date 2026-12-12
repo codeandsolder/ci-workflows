@@ -36,16 +36,30 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/install-ci-host
+      - name: Install reviewed bootstrap for suite selection
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base=$(git rev-parse HEAD^1) ;;
+            merge_group) base=$(jq -er .merge_group.base_sha "$GITHUB_EVENT_PATH") ;;
+            *) base=$(git rev-parse HEAD) ;;
+          esac
+          reviewed="$RUNNER_TEMP/reviewed-policy"
+          mkdir "$reviewed"
+          git archive "$base" policy-wasm | tar -xf - -C "$reviewed"
+          bash policy-wasm/install-host.sh "$RUNNER_TEMP/reviewed-ci-host" "$reviewed/policy-wasm"
       - name: Verify the quarantined provider revision
         run: |
-          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json verify-provider
+          "$RUNNER_TEMP/reviewed-ci-host" "$RUNNER_TEMP/reviewed-policy/policy-wasm/run.sh" "$RUNNER_TEMP/reviewed-policy/policy-wasm/module.json" verify-provider
       - name: Determine required suites
         id: classify
         run: |
-          "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json provider-scope
-      - run: '"$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json strict-policy-pin'
+          "$RUNNER_TEMP/reviewed-ci-host" "$RUNNER_TEMP/reviewed-policy/policy-wasm/run.sh" "$RUNNER_TEMP/reviewed-policy/policy-wasm/module.json" provider-scope
+      - name: Verify the strict policy pin
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        run: |
+          "$RUNNER_TEMP/reviewed-ci-host" "$RUNNER_TEMP/reviewed-policy/policy-wasm/run.sh" "$RUNNER_TEMP/reviewed-policy/policy-wasm/module.json" strict-policy-pin
+      - uses: ./.github/actions/install-ci-host
       - run: bash .github/actions/install-rust-toolchain/test.sh
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
       - run: bash .github/actions/native-packages/test.sh
@@ -152,6 +166,9 @@ jobs:
       - name: Exercise automatic security repair against a real Git and Cargo fixture
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         run: bash scripts/test-security-repair.sh
+      - name: Verify generated policy bundle candidate and exact-head publication
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        run: bash scripts/test-bundle-candidate.sh
       - name: Build portable module
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         shell: bash

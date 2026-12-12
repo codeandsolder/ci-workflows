@@ -28,7 +28,7 @@ verify invalid "$other" fail
 # change must not force a guest artifact rebuild, but guest edits still do.
 if [[ -d src/host ]]; then
     mkdir "$scratch/source"
-    cp -a Cargo.toml Cargo.lock build.sh package.sh wasmer.sh module.json module.wasm.gz src "$scratch/source/"
+    cp -a Cargo.toml Cargo.lock build.sh package.sh bundle-source-digest.sh wasmer.sh module.json module.wasm.gz src "$scratch/source/"
     printf '// host-only edit\n' >> "$scratch/source/src/host/main.rs"
     (cd "$scratch/source"; bash package.sh verify "$scratch/bundle.wasm" "$compiler")
     printf '// guest edit\n' >> "$scratch/source/src/main.rs"
