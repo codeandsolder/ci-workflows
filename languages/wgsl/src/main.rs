@@ -9,6 +9,8 @@ use std::process::ExitCode;
 struct Manifest {
     format: u32,
     wgsl: Vec<String>,
+    wgsl_tracked: Vec<String>,
+    wgsl_config_tracked: bool,
 }
 
 #[derive(Deserialize)]
@@ -35,8 +37,14 @@ fn source_file(root: &Path, path: &str) -> Result<String, String> {
     {
         return Err(format!("unsafe WGSL manifest path: {path}"));
     }
-    let actual = root
-        .join(part)
+    let joined = root.join(part);
+    if !fs::symlink_metadata(&joined)
+        .map_err(|error| format!("{path}: {error}"))?
+        .is_file()
+    {
+        return Err(format!("WGSL input is not a regular file: {path}"));
+    }
+    let actual = joined
         .canonicalize()
         .map_err(|error| format!("{path}: {error}"))?;
     if !actual.starts_with(root) || !actual.is_file() {
@@ -61,14 +69,17 @@ fn validate(root: &Path, manifest: &Manifest) -> Result<usize, String> {
     let root = root
         .canonicalize()
         .map_err(|error| format!("invalid caller root: {error}"))?;
-    let known = manifest.wgsl.iter().collect::<HashSet<_>>();
-    if known.len() != manifest.wgsl.len() {
+    let known = manifest.wgsl_tracked.iter().collect::<HashSet<_>>();
+    let selected = manifest.wgsl.iter().collect::<HashSet<_>>();
+    if known.len() != manifest.wgsl_tracked.len() || selected.len() != manifest.wgsl.len() {
         return Err("duplicated WGSL file in source inventory".into());
     }
+    if !selected.is_subset(&known) {
+        return Err("selected WGSL source is not tracked".into());
+    }
 
-    let configuration = root.join(".github/wgsl-quality.json");
-    let config = if configuration.exists() {
-        let source = fs::read_to_string(configuration).map_err(|error| error.to_string())?;
+    let config = if manifest.wgsl_config_tracked {
+        let source = source_file(&root, ".github/wgsl-quality.json")?;
         let parsed: Composition =
             serde_json::from_str(&source).map_err(|error| error.to_string())?;
         if parsed.format != 1 {
@@ -90,6 +101,7 @@ fn validate(root: &Path, manifest: &Manifest) -> Result<usize, String> {
         if group.name.is_empty() || group.sources.is_empty() {
             return Err("WGSL module needs a non-empty name and sources".into());
         }
+        let check = group.sources.iter().any(|path| selected.contains(path));
         let mut source = String::new();
         for path in group.sources {
             if !known.contains(&path) {
@@ -98,8 +110,13 @@ fn validate(root: &Path, manifest: &Manifest) -> Result<usize, String> {
                     group.name
                 ));
             }
-            source.push_str(&source_file(&root, &path)?);
+            if check {
+                source.push_str(&source_file(&root, &path)?);
+            }
             covered.insert(path);
+        }
+        if !check {
+            continue;
         }
         if let Err(error) = check_shader(&source) {
             failures += 1;
@@ -113,6 +130,9 @@ fn validate(root: &Path, manifest: &Manifest) -> Result<usize, String> {
             return Err(format!(
                 "negative WGSL fixture must be tracked and not grouped: {path}"
             ));
+        }
+        if !selected.contains(&path) {
+            continue;
         }
         let source = source_file(&root, &path)?;
         if check_shader(&source).is_ok() {
@@ -184,8 +204,61 @@ mod tests {
         let manifest = Manifest {
             format: 3,
             wgsl: Vec::new(),
+            wgsl_tracked: Vec::new(),
+            wgsl_config_tracked: false,
         };
         assert!(validate(Path::new("."), &manifest).is_err());
+    }
+
+    #[test]
+    fn scoped_validation_uses_complete_touched_modules_only()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct Scratch(std::path::PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let path = std::env::temp_dir().join(format!("wgsl-scope-test-{}", std::process::id()));
+        fs::create_dir(&path)?;
+        let scratch = Scratch(path);
+        let root = &scratch.0;
+        fs::create_dir(root.join(".github"))?;
+        fs::write(root.join("shared.wgsl"), "const BASE: u32 = 1u;\n")?;
+        fs::write(
+            root.join("changed.wgsl"),
+            "@compute @workgroup_size(1) fn main() { let x = BASE; }",
+        )?;
+        fs::write(root.join("untouched.wgsl"), "not valid WGSL")?;
+        fs::write(
+            root.join(".github/wgsl-quality.json"),
+            r#"{"format":1,"modules":[{"name":"complete","sources":["shared.wgsl","changed.wgsl"]}],"negative_tests":[]}"#,
+        )?;
+        let mut manifest = Manifest {
+            format: 1,
+            wgsl: vec!["changed.wgsl".into()],
+            wgsl_tracked: vec![
+                "shared.wgsl".into(),
+                "changed.wgsl".into(),
+                "untouched.wgsl".into(),
+            ],
+            wgsl_config_tracked: true,
+        };
+        assert_eq!(validate(root, &manifest)?, 1);
+        // A touched module must validate its inherited fragment as well.
+        fs::write(root.join("shared.wgsl"), "invalid inherited fragment")?;
+        assert!(validate(root, &manifest).is_err());
+        fs::write(root.join("shared.wgsl"), "const BASE: u32 = 1u;\n")?;
+        // An upstream-only unrelated shader is excluded unless selected.
+        manifest.wgsl.push("untouched.wgsl".into());
+        assert!(validate(root, &manifest).is_err());
+        manifest.wgsl.clear();
+        assert_eq!(validate(root, &manifest)?, 0);
+        // Deleting a referenced source must fail even with an empty selection.
+        manifest.wgsl_tracked.retain(|path| path != "shared.wgsl");
+        fs::remove_file(root.join("shared.wgsl"))?;
+        assert!(validate(root, &manifest).is_err());
+        Ok(())
     }
 
     #[test]

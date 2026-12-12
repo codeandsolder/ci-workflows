@@ -95,20 +95,20 @@ jobs:
         if: ${{ steps.classify.outputs.clone-regression-smoke == 'true' }}
         uses: ./.github/actions/clone-regression-test
       - name: Isolate the candidate compiler cache daemon
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true' || steps.classify.outputs.source-quality-smoke == 'true') }}
         run: echo "SCCACHE_SERVER_UDS=$RUNNER_TEMP/ci-compiler-sccache.sock" >> "$GITHUB_ENV"
       - uses: ./.github/actions/resolve-rust-toolchain
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true' || steps.classify.outputs.source-quality-smoke == 'true') }}
         id: compiler
       - uses: ./.github/actions/install-rust-toolchain
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true' || steps.classify.outputs.source-quality-smoke == 'true') }}
         with:
           toolchain: ${{ steps.compiler.outputs.channel }}
           targets: wasm32-wasip1,x86_64-unknown-linux-musl
           components: clippy,rustfmt
           select: "true"
       - name: Setup mandatory sccache
-        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
+        if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true' || steps.classify.outputs.source-quality-smoke == 'true') }}
         uses: ./.github/actions/setup-sccache
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
@@ -122,6 +122,9 @@ jobs:
         run: |
           bash .github/scripts/check-runner-routing.sh
           bash .github/scripts/test-public-cache-key.sh
+      - name: Test scoped WGSL composition validation
+        if: ${{ steps.classify.outputs.source-quality-smoke == 'true' }}
+        run: cargo test --locked --manifest-path languages/wgsl/Cargo.toml --target-dir "$RUNNER_TEMP/wgsl-quality-tests"
       - name: Test packaged authoritative test driver
         if: ${{ steps.classify.outputs.rust-test-impact-smoke == 'true' }}
         shell: bash
