@@ -22,17 +22,15 @@ const LANGUAGES: [&str; 7] = [
 ];
 
 fn extension_language(extension: &str) -> Option<&'static str> {
-    match extension {
+    match extension.to_ascii_lowercase().as_str() {
         "java" => Some("java"),
         "wgsl" => Some("wgsl"),
         "rs" => Some("rust"),
-        _ => match extension.to_ascii_lowercase().as_str() {
-            "js" | "mjs" | "cjs" | "jsx" => Some("javascript"),
-            "ts" | "mts" | "cts" | "tsx" => Some("typescript"),
-            "py" | "pyi" | "pyw" => Some("python"),
-            "sh" | "bash" | "zsh" => Some("shell"),
-            _ => None,
-        },
+        "js" | "mjs" | "cjs" | "jsx" => Some("javascript"),
+        "ts" | "mts" | "cts" | "tsx" => Some("typescript"),
+        "py" | "pyi" | "pyw" => Some("python"),
+        "sh" | "bash" | "zsh" => Some("shell"),
+        _ => None,
     }
 }
 
@@ -178,9 +176,15 @@ fn detect(root: &Path, baseline: Option<&str>) -> Result<Discovery> {
     // WGSL file remains. A changed composition also requires a full recheck.
     let validate_wgsl = config_changed
         || !sources["wgsl"].is_empty()
-        || changed
-            .as_ref()
-            .is_some_and(|paths| paths.iter().any(|path| path.ends_with(".wgsl")));
+        || changed.as_ref().is_some_and(|paths| {
+            paths.iter().any(|path| {
+                Path::new(path)
+                    .extension()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .and_then(extension_language)
+                    == Some("wgsl")
+            })
+        });
     Ok(Discovery {
         sources,
         tracked_wgsl,

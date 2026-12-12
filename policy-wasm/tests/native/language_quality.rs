@@ -147,13 +147,13 @@ fn shader_deletion_and_composition_only_changes_trigger_validation() -> Result<(
     git(root, &["config", "user.name", "CI fixture"])?;
     git(root, &["config", "user.email", "fixture@example.invalid"])?;
     git(root, &["config", "commit.gpgsign", "false"])?;
-    fixture.write("inherited.wgsl", "inherited")?;
+    fixture.write("inherited.WGSL", "inherited")?;
     let baseline = commit(root, "upstream")?;
     assert!(!detect(root, Some(&baseline))?.validate_wgsl);
-    git(root, &["rm", "inherited.wgsl"])?;
+    git(root, &["rm", "inherited.WGSL"])?;
     commit(root, "remove shader")?;
     let deleted = detect(root, Some(&baseline))?;
-    assert!(deleted.sources["wgsl"].is_empty());
+    assert_eq!(deleted.sources["wgsl"], [] as [String; 0]);
     assert!(deleted.validate_wgsl);
     let no_shader = git_text(root, &["rev-parse", "HEAD"])?;
     fixture.write(
