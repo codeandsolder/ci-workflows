@@ -22,10 +22,13 @@ const LANGUAGES: [&str; 7] = [
 ];
 
 fn extension_language(extension: &str) -> Option<&'static str> {
+    match extension {
+        "java" => return Some("java"),
+        "rs" => return Some("rust"),
+        _ => {}
+    }
     match extension.to_ascii_lowercase().as_str() {
-        "java" => Some("java"),
         "wgsl" => Some("wgsl"),
-        "rs" => Some("rust"),
         "js" | "mjs" | "cjs" | "jsx" => Some("javascript"),
         "ts" | "mts" | "cts" | "tsx" => Some("typescript"),
         "py" | "pyi" | "pyw" => Some("python"),
