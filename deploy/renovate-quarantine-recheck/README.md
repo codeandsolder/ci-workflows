@@ -47,6 +47,11 @@ Reinstall the unit and run daemon-reload when upgrading from the former Node
 controller or when changing the service entrypoint.
 The service updates its checkout before every run; a failed pull blocks retry.
 It uses the existing GitHub App helper, not an unscoped PAT.
+The unit keeps `ProtectHome=true` and `ProtectSystem=strict`; the Wasmer CLI
+uses its explicit `WASMER_DIR` under the systemd-managed cache directory, not
+the protected service account home. The maintenance entrypoint probes the
+actual quarantine guest before issuing fleet API requests; a failed probe
+reports an error without preventing the independent bundle controller.
 The privileged ExecStartPre invokes the existing root-owned token-minting oneshot, so the actual fleet scanner can run under NoNewPrivileges=true with a fresh scoped credential.
 
 ## Verification and operations
