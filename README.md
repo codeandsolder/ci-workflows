@@ -230,7 +230,10 @@ full tests without affected-test or profiling instrumentation. Each scope
 compiles its exact Cargo selection once, executes ordinary tests in
 parallel with Nextest, and optionally runs an explicit ignored-test
 filter against the same binary metadata. Doctests are a separate Cargo
-scope because Nextest cannot execute them.
+scope because Nextest cannot execute them. In a routine, native, full-phase
+job, instrumented `test-suites` and uninstrumented `plain-test-suites` may
+coexist. Keep their test selections disjoint; coverage reports describe only
+the instrumented scopes. Sharded jobs do not admit plain scopes.
 
 ~~~yaml
 with:

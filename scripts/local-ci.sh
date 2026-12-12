@@ -359,7 +359,6 @@ rust_job() {
     require_input cache-execution native
     require_input checkout-submodules false
     test_suites=$(input test-suites)
-    [[ -z "$plain_suites" || -z "$test_suites" ]] || fail "plain and instrumented test scopes are mutually exclusive"
     # This local planner does not implement the artifact/matrix graph; never
     # silently accept an execution phase it cannot reproduce.
     require_input test-phase full

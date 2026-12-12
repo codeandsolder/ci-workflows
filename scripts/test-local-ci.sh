@@ -49,6 +49,14 @@ cat >"$repo/tools/nested/src/lib.rs" <<'RS'
 pub const fn doubled(x: u32) -> u32 {
     x.wrapping_mul(2)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn instrumented_nested_scope_runs() {
+        assert_eq!(super::doubled(21), 42);
+    }
+}
 RS
 # Exercise the exact same Naga source validator as hosted source-quality.
 cat >"$repo/src/fixture.wgsl" <<'WGSL'
@@ -81,6 +89,7 @@ jobs:
       strict-suites: '[{"name":"root"},{"name":"root-lib","cargo":["--locked","--lib"]},{"name":"nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
       reference-input-cache-glob: README.md
       prepare-command: cat >/dev/null; exit 0
+      test-suites: '[{"name":"instrumented-nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
       plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"ignored-filter":"test(=tests::native_reference)"}]'
       command: cargo doc --locked --no-deps
   rust-second:
@@ -134,6 +143,8 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::native_reference'* ]]
+    [[ $(<"$tmp/pass.log") == *'instrumented_nested_scope_runs'* ]]
+    [[ $(<"$tmp/preflight.log") != *'instrumented_nested_scope_runs'* ]]
     [[ $(<"$tmp/pass.log") == *'Timing: native test compile '* ]]
     [[ $(<"$tmp/pass.log") == *'Timing: native test ordinary '* ]]
     [[ $(<"$tmp/pass.log") == *'Timing: native test ignored '* ]]

@@ -215,8 +215,8 @@ jobs:
             echo "Unified shared test suites require Linux X64" >&2
             exit 2
           fi
-          if [[ "$HAS_PLAIN_TEST_SUITES" == true && ( "$HAS_TEST_SUITES" == true || "$TEST_PHASE" != full || "$VALIDATION_TIER" != routine || "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 || "$CACHE_EXECUTION" != native ) ]]; then
-            echo "Plain test suites require a routine native Linux X64 job without instrumented tests or sharding" >&2
+          if [[ "$HAS_PLAIN_TEST_SUITES" == true && ( "$TEST_PHASE" != full || "$VALIDATION_TIER" != routine || "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 || "$CACHE_EXECUTION" != native ) ]]; then
+            echo "Plain test suites require a routine native Linux X64 job without sharding" >&2
             exit 2
           fi
 
@@ -600,7 +600,7 @@ jobs:
           archive-assets: ${{ inputs.test-archive-assets }}
 
       - name: Install pinned Nextest for uninstrumented tests
-        if: inputs.plain-test-suites != ''
+        if: inputs.plain-test-suites != '' && inputs.test-suites == ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
