@@ -157,6 +157,21 @@
       ]
     },
     {
+      "description": "Cadmpeg releases share exact version requirements and IR trait identity; group direct dependencies and registry-source patch recipes.",
+      "matchManagers": [
+        "cargo",
+        "custom.regex"
+      ],
+      "matchDatasources": [
+        "crate"
+      ],
+      "matchPackageNames": [
+        "/^cadmpeg-/"
+      ],
+      "groupName": "Cadmpeg codec and IR family",
+      "groupSlug": "cadmpeg-family"
+    },
+    {
       "description": "Enable CI-gated PR automerge for every dependency update and clear inherited generic age delays; the following rule enforces the external registry crate quarantine.",
       "matchPackageNames": [
         "/.*/"
