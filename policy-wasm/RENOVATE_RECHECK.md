@@ -37,3 +37,24 @@ run cannot mutate, mixed failures block reruns, and multiple aged failures
 are only rerun together when each qualifies. The provider's portable-policy
 CI suite additionally covers compiled and packaged WASM on Linux, macOS and
 Windows, with strict Clippy and reproducible byte-for-byte module verification.
+
+## Policy bundle dependency updates
+
+A candidate that changes the policy source or lockfile must carry the matching
+portable WASM and native host bundles in the same validated head. From a clean
+candidate worktree on a machine configured for mandatory managed sccache, run:
+
+```sh
+bash policy-wasm/regenerate-bundles.sh /absolute/path/to/existing/scratch-parent
+git add policy-wasm/module.json policy-wasm/module.wasm.gz \
+  policy-wasm/host.json policy-wasm/host-linux-x86_64.gz
+git commit -m 'Regenerate verified policy bundles'
+```
+
+The command snapshots the exact candidate commit, uses its dated Rust toolchain,
+builds both targets and verifies the packaged outputs before touching the
+worktree. It refuses to overwrite a changed candidate and cleans its scratch
+files. Unchanged bytes do not need a commit. When updating a remote candidate,
+check its expected head and use an explicit lease if rewriting it. Candidate CI
+independently rebuilds/verifies both targets and enforces the registry age gate.
+This operator command does not grant write credentials to dependency builds.
