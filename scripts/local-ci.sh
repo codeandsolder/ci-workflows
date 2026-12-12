@@ -201,11 +201,14 @@ strict_job() {
     RUST_SKILLS2_WORKING_DIRECTORY="$directory" RUST_SKILLS2_CARGO_ARGS="$args" \
         RUST_SKILLS2_ALLOW_TEST_PANICS="$panics" bash "$gate/scripts/strict_clippy.sh" --toolchain "$RUSTUP_TOOLCHAIN"
 }
+clone_job() {
+    bash "$shared/.github/scripts/run-clone-regression.sh" "$root" "$scratch/clones-$ref" "$base" ""
+}
 source_job() {
     local manifest="$scratch/languages-$ref.json" binary channel
     local -a format
     resolve_contract "$shared/.github/workflows/source-quality.yml"
-    local ban_javascript=false
+    local ban_javascript=false clone_regression=false
     local -a quality_inputs=(java shell shell-format javascript wgsl python-quality)
     # The local adapter executes the exact pinned provider contract. Older
     # immutable workflow revisions predate this input; do not invent it.
@@ -213,8 +216,15 @@ source_job() {
         quality_inputs+=(ban-javascript)
         ban_javascript=$(input ban-javascript)
     fi
+    if jq -e '.inputs | has("clone-regression")' <<<"$contract" >/dev/null; then
+        quality_inputs+=(clone-regression)
+        clone_regression=$(input clone-regression)
+    fi
     only_inputs "${quality_inputs[@]}"
     if [[ "$preflight" == true ]]; then return; fi
+    if [[ "$clone_regression" == true ]]; then
+        clone_job
+    fi
     if [[ "$ban_javascript" == true ]]; then
         bash "$shared/.github/actions/no-javascript/check.sh" "$root"
     fi
@@ -469,7 +479,7 @@ local_ci_run_job() {
             resolve_contract "$shared/.github/workflows/clone-regression.yml"
             only_inputs
             if [[ "$preflight" == true ]]; then return; fi
-            bash "$shared/.github/scripts/run-clone-regression.sh" "$root" "$scratch/clones-$ref" "$base" ""
+            clone_job
             ;;
         quarantine)
             # The local branch-push plan owns the exact comparison SHA.

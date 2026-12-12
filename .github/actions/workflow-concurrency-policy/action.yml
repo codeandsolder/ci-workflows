@@ -1,9 +1,9 @@
-name: Enforce PR workflow supersession
-description: Check all PR-triggered Actions workflows for correct workflow-level cancellation
+name: Enforce PR and branch workflow supersession
+description: Check all PR- and branch-triggered Actions workflows for correct workflow-level cancellation
 runs:
   using: composite
   steps:
-    - name: Validate every PR workflow
+    - name: Validate workflow supersession
       shell: bash
       run: >-
         bash "$GITHUB_ACTION_PATH/../../../policy-wasm/run.sh"

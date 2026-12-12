@@ -9,7 +9,7 @@ permissions:
 jobs:
   renovate-config:
     name: Validate Renovate configuration
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-26.04' }}
     timeout-minutes: 12
     steps:
       - name: Checkout caller repository

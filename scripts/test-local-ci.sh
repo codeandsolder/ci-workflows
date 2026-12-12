@@ -71,7 +71,7 @@ on:
   merge_group:
 concurrency:
   group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -100,6 +100,8 @@ jobs:
       expected-results: '[["rust","success"],["rust-second","success"]]'
   quality:
     uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@$revision
+    with:
+      clone-regression: true
   quarantine:
     runs-on: ubuntu-24.04
     steps:
@@ -139,6 +141,7 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
     [[ $(<"$tmp/pass.log") == *'scoped-native-job-executed'* ]]
     [[ $(<"$tmp/pass.log") == *'Merge gate: all 2 dependency results match'* ]]
+    [[ $(<"$tmp/pass.log") == *'clone-regression: '* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: nested'* ]]
     # shellcheck disable=SC2016 # literal Markdown backticks
@@ -163,6 +166,9 @@ name: Path-scoped native operation
 on:
   push:
     branches: [main]
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
@@ -183,6 +189,9 @@ name: Conflicting native context
 on:
   push:
     branches: [main]
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   first:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
@@ -224,6 +233,9 @@ name: Dirty native job
 on:
   push:
     branches: [main]
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision

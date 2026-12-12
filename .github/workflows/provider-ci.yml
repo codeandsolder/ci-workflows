@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 permissions:
   contents: read
@@ -450,6 +450,7 @@ jobs:
     needs: selection
     uses: ./.github/workflows/source-quality.yml
     with:
+      clone-regression: true
       shell-format: false
       python-quality: false
 

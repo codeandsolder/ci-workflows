@@ -28,6 +28,7 @@ struct Patterns {
     reference: Regex,
     ref_name_condition: Regex,
     global_snapshot: Regex,
+    preserve_push: Regex,
     host_identity: Regex,
     host_input: Regex,
     matrix: Regex,
@@ -42,6 +43,9 @@ impl Patterns {
             ref_name_condition: Regex::new(r#"^github\.ref_name *!= *['"][^'"]+['"]$"#)?,
             global_snapshot: Regex::new(
                 r"(?m)^# ci-workflow-supersession: global-snapshot; [^\r\n]{25,}\r?\nconcurrency:[ \t]*\r?$",
+            )?,
+            preserve_push: Regex::new(
+                r"(?m)^# ci-workflow-supersession: preserve-push; [^\r\n]{25,}\r?\nconcurrency:[ \t]*\r?$",
             )?,
             host_identity: Regex::new(r"(?i)acer|asus")?,
             host_input: Regex::new(r"/(?:home/jan|srv/ci/toolchains|srv/scratch)(?:/|\b)")?,
@@ -114,7 +118,12 @@ impl Patterns {
             .iter()
             .map(|event| format!("github.event_name == '{event}'"))
             .collect();
-        clauses == expected
+        (expected.is_subset(&clauses)
+            && clauses.iter().all(|clause| {
+                ["push", "pull_request", "pull_request_target"]
+                    .iter()
+                    .any(|event| clause == &format!("github.event_name == '{event}'"))
+            }))
             || (events.len() == 1
                 && events.contains("pull_request")
                 && self.ref_name_condition.is_match(expression))
@@ -150,6 +159,20 @@ fn needs_pr_cancellation(event: &str, settings: Option<&Node<'_>>) -> bool {
     !["opened", "closed"].iter().any(|one_shot| {
         !types.is_empty() && types.iter().all(|node| scalar(node) == Some(one_shot))
     })
+}
+
+/// A tags-only push workflow is not ordinary branch validation.
+fn needs_branch_cancellation(settings: Option<&Node<'_>>) -> bool {
+    let Some(settings) = settings else {
+        return true;
+    };
+    let has_branches = ["branches", "branches-ignore"]
+        .iter()
+        .any(|key| get(settings, key).is_some());
+    let has_tags = ["tags", "tags-ignore"]
+        .iter()
+        .any(|key| get(settings, key).is_some());
+    has_branches || !has_tags
 }
 
 fn event_fallbacks(
@@ -241,13 +264,21 @@ fn validate_cancel<'node>(
         .filter(|(name, settings)| needs_pr_cancellation(name, **settings))
         .map(|(&name, _)| name)
         .collect();
-    if relevant.is_empty() {
+    let branch_push = events.get("push").is_some_and(|settings| {
+        needs_branch_cancellation(*settings) && !patterns.preserve_push.is_match(source)
+    });
+    if relevant.is_empty() && !branch_push {
         return None;
     }
     let Some(concurrency) = get(doc, "concurrency").filter(|node| node.as_mapping().is_some())
     else {
         problems.push(format!(
-            "{path}: PR-triggered workflow requires top-level concurrency"
+            "{path}: {}-triggered workflow requires top-level concurrency",
+            if relevant.is_empty() {
+                "branch push"
+            } else {
+                "PR"
+            }
         ));
         return None;
     };
@@ -256,12 +287,40 @@ fn validate_cancel<'node>(
         validate_global(path, concurrency, &events, problems);
         return group;
     }
-    validate_group(path, group, &events, &relevant, patterns, problems);
-    if !patterns.cancels_all_prs(field(concurrency, "cancel-in-progress"), &relevant) {
-        problems.push(format!("{path}: cancel-in-progress must cancel every PR revision (true or event-name PR-only condition)"));
+    if !relevant.is_empty() {
+        validate_group(path, group, &events, &relevant, patterns, problems);
+        if !patterns.cancels_all_prs(field(concurrency, "cancel-in-progress"), &relevant) {
+            problems.push(format!("{path}: cancel-in-progress must cancel every PR revision (true or event-name PR-only condition)"));
+        }
+    }
+    if branch_push {
+        if let Some(group) = group.filter(|group| !group.trim().is_empty()) {
+            let refs = patterns.references(group);
+            if !(refs.contains("github.ref") || refs.contains("github.ref_name"))
+                || refs.contains("github.sha")
+                || refs.contains("github.run_id")
+            {
+                problems.push(format!("{path}: branch push concurrency.group requires a stable branch ref, not a commit or run identity"));
+            }
+        } else if relevant.is_empty() {
+            problems.push(format!("{path}: concurrency.group must be nonempty"));
+        }
+        if !patterns.cancels_all_prs(
+            field(concurrency, "cancel-in-progress"),
+            &BTreeSet::from(["push"]),
+        ) {
+            problems.push(format!(
+                "{path}: cancel-in-progress must cancel superseded branch pushes"
+            ));
+        }
     }
     if events.contains_key("workflow_call") {
-        problems.push(format!("{path}: workflow_call mixed with PR triggers risks cancelling its caller; split reusable and event-triggered workflows"));
+        let kind = if relevant.is_empty() {
+            "branch push"
+        } else {
+            "PR"
+        };
+        problems.push(format!("{path}: workflow_call mixed with {kind} triggers risks cancelling its caller; split reusable and event-triggered workflows"));
     }
     group
 }

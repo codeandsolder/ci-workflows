@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: "auto selects local-ci for private callers and hosted Ubuntu for public callers; otherwise supply a JSON-encoded runs-on selector."
+        description: "auto selects local-ci for private callers and hosted Ubuntu for public callers; public callers may supply a JSON-encoded runs-on selector."
         type: string
         default: auto
 
@@ -13,8 +13,8 @@ permissions:
 
 jobs:
   validate:
-    name: Check PR workflow cancellation
-    runs-on: ${{ inputs.runner == 'auto' && (github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-24.04') || fromJSON(inputs.runner) }}
+    name: Check workflow supersession
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || (inputs.runner == 'auto' && 'ubuntu-24.04' || fromJSON(inputs.runner)) }}
     timeout-minutes: 10
     steps:
       - name: Check out caller repository

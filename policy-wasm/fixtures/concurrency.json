@@ -3,14 +3,14 @@
   "cases": [
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [],
       "expected_substring": null
     },
     {
       "files": {
-        "ci.yaml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+        "ci.yaml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [],
       "expected_substring": null
@@ -61,7 +61,10 @@
       "files": {
         "ci.yml": "name: Check\non:\n  push:\n    branches: [main]\nconcurrency:\n  group: \n  cancel-in-progress: false\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
-      "expected_errors": [],
+      "expected_errors": [
+        ".github/workflows/ci.yml: concurrency.group must be nonempty",
+        ".github/workflows/ci.yml: cancel-in-progress must cancel superseded branch pushes"
+      ],
       "expected_substring": null
     },
     {
@@ -94,8 +97,8 @@
     },
     {
       "files": {
-        "ci.yml": "name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ci-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n",
-        "lint.yml": "name: Lint\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: lint-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ci-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n",
+        "lint.yml": "name: Lint\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: lint-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [],
       "expected_substring": null
@@ -122,7 +125,8 @@
       },
       "expected_errors": [
         ".github/workflows/ci.yml: concurrency.group lacks a PR-unique key",
-        ".github/workflows/ci.yml: mixed-event group requires non-PR fallback"
+        ".github/workflows/ci.yml: mixed-event group requires non-PR fallback",
+        ".github/workflows/ci.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity"
       ],
       "expected_substring": "lacks a PR-unique key"
     },
@@ -140,7 +144,8 @@
         "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: false\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
-        ".github/workflows/ci.yml: cancel-in-progress must cancel every PR revision (true or event-name PR-only condition)"
+        ".github/workflows/ci.yml: cancel-in-progress must cancel every PR revision (true or event-name PR-only condition)",
+        ".github/workflows/ci.yml: cancel-in-progress must cancel superseded branch pushes"
       ],
       "expected_substring": "cancel-in-progress must cancel"
     },
@@ -158,7 +163,8 @@
         "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
-        ".github/workflows/ci.yml: cancel-in-progress must cancel every PR revision (true or event-name PR-only condition)"
+        ".github/workflows/ci.yml: cancel-in-progress must cancel every PR revision (true or event-name PR-only condition)",
+        ".github/workflows/ci.yml: cancel-in-progress must cancel superseded branch pushes"
       ],
       "expected_substring": "cancel-in-progress must cancel"
     },
@@ -167,7 +173,8 @@
         "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.event.pull_request.number }}\n  cancel-in-progress: true\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
-        ".github/workflows/ci.yml: mixed-event group requires non-PR fallback"
+        ".github/workflows/ci.yml: mixed-event group requires non-PR fallback",
+        ".github/workflows/ci.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity"
       ],
       "expected_substring": "requires non-PR fallback"
     },
@@ -204,7 +211,8 @@
       },
       "expected_errors": [
         ".github/workflows/ci.yml: concurrency.group lacks a PR-unique key",
-        ".github/workflows/ci.yml: mixed-event group requires non-PR fallback"
+        ".github/workflows/ci.yml: mixed-event group requires non-PR fallback",
+        ".github/workflows/ci.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity"
       ],
       "expected_substring": "lacks a PR-unique key"
     },
@@ -267,7 +275,10 @@
       "files": {
         "oxc.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\n  merge_group:\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.sha }}\n  cancel-in-progress: ${{ github.ref_name != 'main' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
-      "expected_errors": [],
+      "expected_errors": [
+        ".github/workflows/oxc.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity",
+        ".github/workflows/oxc.yml: cancel-in-progress must cancel superseded branch pushes"
+      ],
       "expected_substring": null
     },
     {
@@ -281,7 +292,10 @@
       "files": {
         "security.yml": "name: Check\non:\n  pull_request:\n  push:\nconcurrency:\n  group: security-${{ github.event.pull_request.number || github.sha }}\n  cancel-in-progress: ${{ github.ref_name != 'main' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
-      "expected_errors": [],
+      "expected_errors": [
+        ".github/workflows/security.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity",
+        ".github/workflows/security.yml: cancel-in-progress must cancel superseded branch pushes"
+      ],
       "expected_substring": null
     },
     {
@@ -315,7 +329,8 @@
       },
       "expected_errors": [
         ".github/workflows/global.yml: pull_request_target group must include github.event.pull_request.number (github.ref names the target branch)",
-        ".github/workflows/global.yml: mixed-event group requires non-PR fallback"
+        ".github/workflows/global.yml: mixed-event group requires non-PR fallback",
+        ".github/workflows/global.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity"
       ],
       "expected_substring": "pull_request_target group"
     },
@@ -343,7 +358,8 @@
       },
       "expected_errors": [
         ".github/workflows/global.yml: pull_request_target group must include github.event.pull_request.number (github.ref names the target branch)",
-        ".github/workflows/global.yml: mixed-event group requires non-PR fallback"
+        ".github/workflows/global.yml: mixed-event group requires non-PR fallback",
+        ".github/workflows/global.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity"
       ],
       "expected_substring": "pull_request_target group"
     },
@@ -358,7 +374,7 @@
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: [self-hosted, Linux, X64, local-ci, acer]\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: [self-hosted, Linux, X64, local-ci, acer]\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
         ".github/workflows/ci.yml: job rust: physical host selector; use a declared runner capability instead"
@@ -367,7 +383,7 @@
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: asus\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: asus\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
         ".github/workflows/ci.yml: job rust: physical host selector; use a declared runner capability instead"
@@ -376,7 +392,7 @@
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ${{ fromJSON('[\"self-hosted\",\"Asus\"]') }}\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ${{ fromJSON('[\"self-hosted\",\"Asus\"]') }}\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
         ".github/workflows/ci.yml: job rust: physical host selector; use a declared runner capability instead"
@@ -385,21 +401,21 @@
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: [self-hosted, Linux, X64, local-ci]\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: [self-hosted, Linux, X64, local-ci]\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [],
       "expected_substring": null
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: [self-hosted, Linux, hopper]\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: [self-hosted, Linux, hopper]\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [],
       "expected_substring": null
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    strategy:\n      matrix:\n        include:\n          - os: [self-hosted, Linux, acer]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    strategy:\n      matrix:\n        include:\n          - os: [self-hosted, Linux, acer]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
         ".github/workflows/ci.yml: job rust: physical host selector; use a declared runner capability instead"
@@ -408,7 +424,7 @@
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    uses: example/repo/.github/workflows/ci.yml@main\n    with:\n      runner: '[\"self-hosted\",\"asus\"]'\n    steps:\n      - run: echo pass\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    uses: example/repo/.github/workflows/ci.yml@main\n    with:\n      runner: '[\"self-hosted\",\"asus\"]'\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
         ".github/workflows/ci.yml: job rust: physical host selector; use a declared runner capability instead"
@@ -417,7 +433,7 @@
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: cat /srv/ci/toolchains/kernel.tar.zst\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: cat /srv/ci/toolchains/kernel.tar.zst\n"
       },
       "expected_errors": [
         ".github/workflows/ci.yml: job rust: host-local build path; use runner temporary storage or a verified artifact"
@@ -426,7 +442,7 @@
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo /home/jan/build/output\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo /home/jan/build/output\n"
       },
       "expected_errors": [
         ".github/workflows/ci.yml: job rust: host-local build path; use runner temporary storage or a verified artifact"
@@ -435,22 +451,22 @@
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo /usr/local/libexec/sccache-client\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo /usr/local/libexec/sccache-client\n"
       },
       "expected_errors": [],
       "expected_substring": null
     },
     {
       "files": {
-        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo a\n# /srv/ci/toolchains/kernel.tar.zst\n"
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo a\n# /srv/ci/toolchains/kernel.tar.zst\n"
       },
       "expected_errors": [],
       "expected_substring": null
     },
     {
       "files": {
-        "a.yml": "name: Straße\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n",
-        "b.yml": "name: STRASSE\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+        "a.yml": "name: Straße\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n",
+        "b.yml": "name: STRASSE\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
       },
       "expected_errors": [
         ".github/workflows/b.yml: concurrency.group collides with .github/workflows/a.yml"
@@ -462,6 +478,86 @@
         "crlf.yml": "name: Check\r\non:\r\n  push:\r\n    branches: [master]\r\n  pull_request_target:\r\n    types: [synchronize]\r\n# ci-workflow-supersession: global-snapshot; every run rescans all open PRs and recomputes all conflict labels\r\nconcurrency:\r\n  group: ${{ github.workflow }}\r\n  cancel-in-progress: true\r\njobs:\r\n  rust:\r\n    runs-on: ubuntu-24.04\r\n    steps:\r\n      - run: echo pass\r\n"
       },
       "expected_errors": [],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: false\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [
+        ".github/workflows/ci.yml: cancel-in-progress must cancel superseded branch pushes"
+      ],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [
+        ".github/workflows/ci.yml: cancel-in-progress must cancel superseded branch pushes"
+      ],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\n    tags: ['v*']\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  push:\n    tags: ['v*']\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: false\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  push:\n    branches: [main]\n# ci-workflow-supersession: preserve-push; each revision publishes a distinct immutable release artifact\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: false\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  pull_request:\n  push:\n    branches: [main]\n# ci-workflow-supersession: preserve-push; each revision publishes a distinct immutable release artifact\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.sha }}\n  cancel-in-progress: true\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [
+        ".github/workflows/ci.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity"
+      ],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.run_id }}\n  cancel-in-progress: true\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [
+        ".github/workflows/ci.yml: branch push concurrency.group requires a stable branch ref, not a commit or run identity"
+      ],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n"
+      },
+      "expected_errors": [
+        ".github/workflows/ci.yml: branch push-triggered workflow requires top-level concurrency"
+      ],
       "expected_substring": null
     }
   ],
