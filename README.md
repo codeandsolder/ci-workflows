@@ -273,7 +273,7 @@ concurrency:
 This exception does not waive PR cancellation. Prefer separating routine
 validation from non-supersedable publication. Use a separate concurrency
 group for explicitly requested historical qualification. Test fixtures and the provider's own hosted
-check are the frozen, independently derived 66-case WASI fixtures in
+check are the frozen, independently derived 69-case WASI fixtures in
 [policy-wasm/boundary.test.sh](policy-wasm/boundary.test.sh) and
 [policy-wasm/fixtures/concurrency.json](policy-wasm/fixtures/concurrency.json),
 with a standalone gate at .github/workflows/provider-ci.yml.
@@ -316,13 +316,17 @@ because GitHub requires concurrency at the *caller* workflow level):
 ~~~yaml
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  cancel-in-progress: true
 ~~~
 
 ## Required merge-gate contract (pilot)
 
 For first-party workflows with conditional job graphs, use one terminal gate
-per workflow instead of requiring each conditional job independently. The
+per workflow instead of requiring each conditional job independently.
+Use `if: ${{ !cancelled() }}` on both the caller gate and reusable job:
+this evaluates failed/skipped dependencies but prevents a cancelled run from
+queuing another runner allocation. Never use job-level `always()` for a
+terminal gate. The
 shared reusable workflow compares the caller's native dependency results to
 an exact declared expectation for every direct prerequisite. Missing jobs,
 unexpected jobs, failures, cancellation, malformed evidence and unexpected
@@ -333,7 +337,7 @@ needed; the dependency results belong to the same Actions execution.
 ~~~yaml
   merge-gate:
     name: CI merge gate
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [scope, strict-rust, tests]
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@PINNED_PROVIDER_SHA
     with:

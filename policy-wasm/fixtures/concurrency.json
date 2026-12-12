@@ -559,6 +559,31 @@
         ".github/workflows/ci.yml: branch push-triggered workflow requires top-level concurrency"
       ],
       "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non: push\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  gate:\n    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@1111111111111111111111111111111111111111\n    if: ${{ !cancelled() }}\n"
+      },
+      "expected_errors": [],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non: push\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  gate:\n    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@1111111111111111111111111111111111111111\n    if: ${{ always() }}\n"
+      },
+      "expected_errors": [
+        ".github/workflows/ci.yml: job gate: merge gate requires if: ${{ !cancelled() }} so obsolete runs can terminate"
+      ],
+      "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: CI\non: push\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  gate:\n    uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@1111111111111111111111111111111111111111\n"
+      },
+      "expected_errors": [
+        ".github/workflows/ci.yml: job gate: merge gate requires if: ${{ !cancelled() }} so obsolete runs can terminate"
+      ],
+      "expected_substring": null
     }
   ],
   "source": "Pre-migration independent workflow-concurrency-oracle.py plus test-workflow-concurrency.py",

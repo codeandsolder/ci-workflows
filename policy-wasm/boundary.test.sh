@@ -26,7 +26,7 @@ write_files() {
 # The frozen independent corpus is the oracle; no policy implementation is
 # reproduced in the fixture.
 concurrency="$provider/fixtures/concurrency.json"
-jq -e '.format==1 and (.cases|length)==66 and ([.cases[]|select(.expected_errors|length==0)]|length)==27' "$concurrency"
+jq -e '.format==1 and (.cases|length)==69 and ([.cases[]|select(.expected_errors|length==0)]|length)==28' "$concurrency"
 for kind in success failure; do
     root="$scratch/concurrency-$kind"
     mkdir -p "$root/.github/workflows"

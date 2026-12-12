@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -657,7 +657,7 @@ jobs:
   terminal:
     name: Provider CI
     needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle, portable-runtime]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
       needs-json: ${{ toJSON(needs) }}

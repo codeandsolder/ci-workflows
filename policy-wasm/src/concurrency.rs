@@ -359,6 +359,33 @@ fn runner_selectors<'node>(job: &'node Node<'_>, patterns: &Patterns) -> Vec<&'n
     values
 }
 
+fn validate_merge_gate_cancellation(path: &str, doc: &Node<'_>, problems: &mut Vec<String>) {
+    let Some(jobs) = get(doc, "jobs").and_then(Node::as_mapping) else {
+        return;
+    };
+    for (job_name, job) in jobs {
+        let Some(name) = scalar(job_name) else {
+            continue;
+        };
+        let Some(uses) = field(job, "uses") else {
+            continue;
+        };
+        let external = uses
+            .strip_prefix("codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@")
+            .is_some();
+        if (external || uses == "./.github/workflows/merge-gate.yml")
+            && !matches!(
+                field(job, "if").map(str::trim),
+                Some("!cancelled()" | "${{ !cancelled() }}")
+            )
+        {
+            problems.push(format!(
+                "{path}: job {name}: merge gate requires if: ${{{{ !cancelled() }}}} so obsolete runs can terminate"
+            ));
+        }
+    }
+}
+
 fn validate_portability(
     path: &str,
     doc: &Node<'_>,
@@ -417,6 +444,7 @@ pub fn inspect(
             continue;
         }
         validate_portability(&relative, &doc, &patterns, &mut problems);
+        validate_merge_gate_cancellation(&relative, &doc, &mut problems);
         if let Some(group) = validate_cancel(&relative, &doc, &source, &patterns, &mut problems) {
             let name = field(&doc, "name")
                 .filter(|name| !name.is_empty())

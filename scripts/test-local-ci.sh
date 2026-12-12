@@ -92,7 +92,7 @@ jobs:
       command: test "\$SCCACHE_BIN" = "\$RUSTC_WRAPPER"; echo second-native-job-executed
       changed-commands: '[{"name":"scope","paths":["README.md"],"command":"echo scoped-native-job-executed"}]'
   gate:
-    if: \${{ always() }}
+    if: \${{ !cancelled() }}
     needs: [rust, rust-second]
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@$revision
     with:
