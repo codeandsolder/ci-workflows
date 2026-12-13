@@ -42,7 +42,7 @@ done
 [[ $(printf 'alpha\nbeta\n' | "$stage/bin/rg" --no-config -x 'beta') == beta ]]
 "$stage/bin/cargo-nextest" nextest --version >&2
 "$stage/bin/cargo-hack" hack --version >&2
-"$stage/bin/cargo-apk" apk --version >&2
+"$stage/bin/cargo-apk" apk version >&2
 "$stage/bin/cargo-llvm-cov" llvm-cov --version >&2
 "$stage/bin/cargo-deny" --version >&2
 "$stage/bin/cargo-anoint" anoint --help >/dev/null
