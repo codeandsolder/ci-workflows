@@ -264,9 +264,9 @@ fn inline_quarantine<'a, 'b>(
 fn merge_gate_options(job: &Node<'_>) -> Result<BTreeMap<String, String>, String> {
     if !matches!(
         field(job, "if").map(str::trim),
-        Some("always()" | "${{ always() }}")
+        Some("!cancelled()" | "${{ !cancelled() }}")
     ) {
-        return Err("merge gate requires canonical always() condition".into());
+        return Err("merge gate requires canonical !cancelled() condition".into());
     }
     let inputs = get(job, "with").ok_or("missing merge gate inputs")?;
     if mapping(inputs)?.len() != 2
