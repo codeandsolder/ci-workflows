@@ -62,6 +62,11 @@ release() {
                     [[ -s "$tmp/$executable" ]]
                     install -m 755 "$tmp/$executable" "$destination/$executable"
                     ;;
+                *.gz)
+                    [[ $# == 1 ]]
+                    gzip -dc "$archive" > "$tmp/$executable"
+                    install -m 755 "$tmp/$executable" "$destination/$executable"
+                    ;;
                 *) [[ $# == 1 ]]; install -m 755 "$archive" "$destination/$executable" ;;
             esac
         done
@@ -86,17 +91,21 @@ git_tool() {
         install -m 755 "$tmp/install/bin/$tool" "$destination/$tool"
     )
 }
+release taplo tamasfe/taplo 0.10.0 8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156 'taplo-linux-x86_64.gz' taplo
+release typos crate-ci/typos v1.53.0 e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681 'typos-{tag}-x86_64-unknown-linux-musl.tar.gz' typos
 release rg BurntSushi/ripgrep 16.0.0 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0 'ripgrep-{tag}-x86_64-unknown-linux-musl.tar.gz' rg
 release shellcheck koalaman/shellcheck v0.12.0 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 'shellcheck-{tag}.linux.x86_64.tar.xz' shellcheck
 release shfmt mvdan/sh v3.15.0 f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41 'shfmt_{tag}_linux_amd64' shfmt
 release oxlint oxc-project/oxc oxlint_v1.97.0 4bec99880b5826776df4e1bf46f51c80258bd4807281e4bd6a0dba4212dbcef2 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint:oxlint-x86_64-unknown-linux-gnu
 release actionlint rhysd/actionlint v1.7.12 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 'actionlint_{version}_linux_amd64.tar.gz' actionlint
 release cross cross-rs/cross v0.2.5 a486cefa6cb486971b97be321ea9dfc2e90c1979550295314a368f53fab6d588 'cross-x86_64-unknown-linux-musl.tar.gz' cross cross-util
+release cargo-hack taiki-e/cargo-hack v0.6.48 8d9e71d81bba44935eaa5fb057528bf8ed6883d43774b19129be28a7c80feaf5 'cargo-hack-x86_64-unknown-linux-musl.tar.gz' cargo-hack
 release cargo-nextest nextest-rs/nextest cargo-nextest-0.9.152 d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a '{tag}-x86_64-unknown-linux-gnu.tar.gz' cargo-nextest
 release cargo-llvm-cov taiki-e/cargo-llvm-cov v0.9.4 d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482 'cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz' cargo-llvm-cov
 release doppelscan CMaintz/doppelscan v0.10.0 75a52509dadd6438bc404c77284b979adaed40d831ecff3b81cb8d4f99632937 'doppelscan-{tag}-x86_64-unknown-linux-gnu.tar.gz' doppelscan
 release cargo-deny EmbarkStudios/cargo-deny 0.22.3 f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c 'cargo-deny-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-deny
 release cargo-machete bnjbvr/cargo-machete v0.10.1 785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5 'cargo-machete-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-machete
+git_tool cargo-apk https://github.com/rust-mobile/cargo-apk.git cargo-apk-0.9.7 0f47f04442d7667ce021a27404f4d57dd25aa549
 git_tool cargo-anoint https://github.com/codeandsolder/cargo-anoint.git ci-tool-source 6148cfe1e167bd2b7e36a2d060eeefbce75db32e
 git_tool cargo-affected https://github.com/codeandsolder/cargo-affected.git main 18fedf22175d79aee4a57b71498f873a96e08f01
 

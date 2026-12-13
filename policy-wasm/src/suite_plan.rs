@@ -19,6 +19,9 @@ fn strict_defaults() -> Vec<String> {
         .map(str::to_owned)
         .to_vec()
 }
+fn test_profile() -> String {
+    "test".into()
+}
 fn plain_defaults() -> Vec<String> {
     ["--workspace", "--locked"].map(str::to_owned).to_vec()
 }
@@ -45,6 +48,8 @@ struct PlainInput {
     directory: String,
     #[serde(default = "plain_defaults")]
     cargo: Vec<String>,
+    #[serde(default = "test_profile")]
+    profile: String,
     #[serde(default)]
     ignored_filter: String,
     #[serde(default)]
@@ -173,6 +178,9 @@ fn plain(root: &Path, inputs: &[PlainInput]) -> Result<Vec<PlainScope>> {
         .map(|input| {
             name(&mut names, &input.name)?;
             selectors(&input.cargo)?;
+            if !crate::suite_types::valid_name(&input.profile) {
+                return Err("Invalid Cargo test profile".into());
+            }
             if let Some(doc) = &input.doctests {
                 selectors(doc)?;
             }
@@ -183,6 +191,7 @@ fn plain(root: &Path, inputs: &[PlainInput]) -> Result<Vec<PlainScope>> {
                 name: input.name.clone(),
                 directory: directory(root, &input.directory)?,
                 cargo: input.cargo.clone(),
+                profile: input.profile.clone(),
                 ignored: input.ignored_filter.clone(),
                 doctests: input.doctests.clone().unwrap_or_default(),
             })
@@ -255,6 +264,8 @@ mod tests {
             r#"[{"name":"x","cargo":["--locked","--target-dir","/tmp"]}]"#,
             r#"[{"name":"x","cargo":["--locked","--features"]}]"#,
             r#"[{"name":"x","cargo":["--workspace"]}]"#,
+            r#"[{"name":"x","profile":"../outside"}]"#,
+            r#"[{"name":"x","profile":"--release"}]"#,
             r#"[{"name":"x","cargo":["--locked","--"]}]"#,
             r#"[{"name":"x","doctests":["--workspace"]}]"#,
         ] {

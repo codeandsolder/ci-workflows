@@ -15,6 +15,7 @@ pub struct PlainScope {
     pub name: String,
     pub directory: String,
     pub cargo: Vec<String>,
+    pub profile: String,
     pub ignored: String,
     pub doctests: Vec<String>,
 }

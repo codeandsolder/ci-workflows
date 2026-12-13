@@ -220,8 +220,18 @@ source_job() {
         quality_inputs+=(clone-regression)
         clone_regression=$(input clone-regression)
     fi
+    local toml_format=false spelling=false static_command=''
+    if jq -e '.inputs | has("toml-format")' <<<"$contract" >/dev/null; then
+        quality_inputs+=(toml-format spelling command)
+        toml_format=$(input toml-format)
+        spelling=$(input spelling)
+        static_command=$(input command)
+    fi
     only_inputs "${quality_inputs[@]}"
     if [[ "$preflight" == true ]]; then return; fi
+    if [[ "$toml_format" == true || "$spelling" == true || -n "$static_command" ]]; then
+        bash "$shared/scripts/static-quality.sh" "$root" "$scratch/static-$ref" "$toml_format" "$spelling" "$static_command"
+    fi
     if [[ "$clone_regression" == true ]]; then
         clone_job
     fi
@@ -339,6 +349,14 @@ rust_job() {
         native_inputs+=(plain-test-suites)
         plain_suites=$(input plain-test-suites)
     fi
+    local ci_tools='' wasm_bindgen_lockfile='' affected_package='' runtime_packages=true
+    if jq -e '.inputs | has("ci-tools")' <<<"$contract" >/dev/null; then
+        native_inputs+=(ci-tools wasm-bindgen-lockfile affected-package runtime-packages)
+        runtime_packages=$(input runtime-packages)
+        ci_tools=$(input ci-tools)
+        wasm_bindgen_lockfile=$(input wasm-bindgen-lockfile)
+        affected_package=$(input affected-package)
+    fi
     # Hosted restoration is a transport optimization only. Caller commands
     # own digest verification and use the same persistent reference path locally.
     if jq -e '.inputs | has("reference-input-cache-glob")' <<<"$contract" >/dev/null; then
@@ -371,7 +389,6 @@ rust_job() {
     require_input test-shard-index 0
     require_input test-archive-assets '[]'
     require_input test-dependencies-succeeded false
-    require_input rust-targets ""
     require_input uv-version ""
     require_input node-version ""
     require_input isolate-public-sccache-server false
@@ -408,6 +425,28 @@ rust_job() {
             fi
         done
     fi
+    prepare=$(input prepare-command)
+    command=$(input command)
+    if [[ -n "$affected_package" ]]; then
+        [[ -z "$STRICT_SUITES$directories$test_suites$plain_suites$native_action$changed_commands" && -n "$command" ]] || fail "affected-package requires command-only validation"
+        local scope
+        scope=$(bash "$shared/scripts/cargo-package-scope.sh" "$affected_package" "$base" "$head")
+        if [[ "$scope" == false ]]; then
+            printf 'Cargo package %s unaffected; skipped compilation.\n' "$affected_package"
+            return
+        fi
+    fi
+    local target installed_targets
+    local -a target_list
+    read -r -a target_list <<< "$(input rust-targets)"
+    if ((${#target_list[@]})); then
+        installed_targets=$(rustup target list --installed --toolchain "$RUSTUP_TOOLCHAIN")
+        for target in "${target_list[@]}"; do
+            if ! grep -Fxq -- "$target" <<<"$installed_targets"; then
+                fail "requested Rust target not installed: $target"
+            fi
+        done
+    fi
     # Hosted setup-sccache exposes both aliases to caller commands. Use
     # the existing managed compiler wrapper for C/C++ parity tools too.
     export SCCACHE_BIN="$RUSTC_WRAPPER"
@@ -425,8 +464,6 @@ rust_job() {
             printf '%s\n' "$context" >"$scratch/native-context.json"
         fi
     fi
-    prepare=$(input prepare-command)
-    command=$(input command)
     [[ -n "$command" || -n "$changed_commands" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" || -n "$native_action" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
     if [[ "$preflight" == true ]]; then
@@ -439,7 +476,22 @@ rust_job() {
     elif [[ -n "$directories" ]]; then
         dependencies "$directories"
     fi
-    native_prerequisites "$(input apt-packages)"
+    if [[ "$runtime_packages" == true ]]; then
+        native_prerequisites "$(input apt-packages)"
+    else
+        [[ -z "$(input apt-packages)" ]] || fail "provision declared host packages before local CI"
+    fi
+    local tool_path
+    if [[ -n "$ci_tools" ]]; then
+        local -a tools
+        read -r -a tools <<< "$ci_tools"
+        tool_path=$(bash "$shared/scripts/install-ci-tools.sh" "$scratch/extra-tools-$ref" "${tools[@]}")
+        export PATH="$tool_path:$PATH"
+    fi
+    if [[ -n "$wasm_bindgen_lockfile" ]]; then
+        tool_path=$(bash "$shared/scripts/install-wasm-bindgen.sh" "$wasm_bindgen_lockfile" "$scratch/wasm-bindgen-$ref")
+        export PATH="$tool_path:$PATH"
+    fi
     # Actions uses separate shells for the preparation and validation steps.
     # Do not let a preparation cd, shell option or exit skip the actual tests.
     if [[ -n "$prepare" ]]; then bash -euo pipefail -c "$prepare"; fi

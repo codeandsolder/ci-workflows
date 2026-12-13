@@ -301,6 +301,7 @@ pub fn plain(policy: &Policy, args: &[String]) -> Result<()> {
         };
         let status = command
             .arg(&runner)
+            .arg(&scope.profile)
             .arg(&scope.ignored)
             .arg(scope.doctests.len().to_string())
             .args(&scope.doctests)

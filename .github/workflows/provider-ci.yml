@@ -129,6 +129,11 @@ jobs:
       - name: Verify sccache statistics and cross-container aggregation
         if: ${{ steps.classify.outputs.sccache-smoke == 'true' }}
         run: bash .github/scripts/test-cross-cache-stats.sh
+      - name: Build portable module
+        if: ${{ steps.classify.outputs.portable-policy == 'true' }}
+        shell: bash
+        run: |
+          bash policy-wasm/build.sh "$RUNNER_TEMP/ci-policy"
       - name: Verify the native transport bundle against the compiler output
         if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
         run: |
@@ -169,11 +174,6 @@ jobs:
       - name: Verify generated policy bundle candidate and exact-head publication
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         run: bash scripts/test-bundle-candidate.sh
-      - name: Build portable module
-        if: ${{ steps.classify.outputs.portable-policy == 'true' }}
-        shell: bash
-        run: |
-          bash policy-wasm/build.sh "$RUNNER_TEMP/ci-policy"
       - name: Verify the build against the checked-in policy bundle
         if: ${{ steps.classify.outputs.portable-policy == 'true' }}
         id: bundle
@@ -201,6 +201,8 @@ jobs:
           bash policy-wasm/run.sh policy-wasm/module.json sccache . "" codeandsolder/ci-workflows
           bash policy-wasm/run.sh policy-wasm/module.json concurrency .
           bash scripts/test-suite-drivers.sh
+          bash scripts/test-cargo-package-scope.sh
+          bash scripts/test-static-quality.sh
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-native-command-action.sh
           bash scripts/test-local-ci.sh

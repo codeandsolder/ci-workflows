@@ -3,6 +3,18 @@ name: Shared source quality modules
 on:
   workflow_call:
     inputs:
+      toml-format:
+        description: Check TOML formatting with pinned Taplo
+        type: boolean
+        default: false
+      spelling:
+        description: Check source spelling with pinned typos
+        type: boolean
+        default: false
+      command:
+        description: Additional project-specific static checks (not compilation)
+        type: string
+        default: ""
       clone-regression:
         description: Run the mandatory base-relative duplicate-code gate on this same runner
         type: boolean
@@ -68,6 +80,7 @@ jobs:
             policy-wasm
             rust-toolchain.toml
             languages/tools
+            scripts/static-quality.sh
             languages/wgsl
             languages/java
           sparse-checkout-cone-mode: false
@@ -173,3 +186,13 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           pr-head-sha: ${{ github.event.pull_request.head.sha || '' }}
+      - name: Run declared static checks
+        if: ${{ !cancelled() && (inputs.toml-format || inputs.spelling || inputs.command != '') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOML_FORMAT: ${{ inputs.toml-format }}
+          SPELLING: ${{ inputs.spelling }}
+          STATIC_COMMAND: ${{ inputs.command }}
+        run: |
+          bash .ci-workflows/scripts/static-quality.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ci-static" "$TOML_FORMAT" "$SPELLING" "$STATIC_COMMAND"

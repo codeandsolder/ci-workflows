@@ -35,12 +35,14 @@ while IFS= read -r tool; do
     done <<< "$files"
 done < <("$here/build.sh" --list)
 # Exercise every executable at least once on the ABI-floor runner.
-for tool in rg shellcheck shfmt oxlint actionlint doppelscan cargo-machete cross; do
+for tool in rg shellcheck shfmt oxlint actionlint doppelscan cargo-machete cross taplo typos; do
     "$stage/bin/$tool" --version >&2
 done
 # Verify real matching, not just successful process startup.
 [[ $(printf 'alpha\nbeta\n' | "$stage/bin/rg" --no-config -x 'beta') == beta ]]
 "$stage/bin/cargo-nextest" nextest --version >&2
+"$stage/bin/cargo-hack" hack --version >&2
+"$stage/bin/cargo-apk" apk --version >&2
 "$stage/bin/cargo-llvm-cov" llvm-cov --version >&2
 "$stage/bin/cargo-deny" --version >&2
 "$stage/bin/cargo-anoint" anoint --help >/dev/null

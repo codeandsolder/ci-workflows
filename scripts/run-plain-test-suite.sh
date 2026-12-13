@@ -2,10 +2,11 @@
 # Build the native test graph once and reuse its exact binaries for both
 # ordinary and explicitly selected ignored tests. No profiling is enabled.
 set -euo pipefail
-[[ $# -ge 3 && "$2" =~ ^[0-9]+$ ]] || exit 2
-ignored=$1
-doc_count=$2
-shift 2
+[[ $# -ge 4 && "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ && "$3" =~ ^[0-9]+$ ]] || exit 2
+profile=$1
+ignored=$2
+doc_count=$3
+shift 3
 ((doc_count < $#)) || exit 2
 doc_args=("${@:1:doc_count}")
 shift "$doc_count"
@@ -33,7 +34,7 @@ step() {
     printf 'Timing: native test %s %ss (exit %s)\n' "$name" "$((SECONDS-start))" "$rc" >&2
     return "$rc"
 }
-step compile cargo nextest list "${cargo_args[@]}" --user-config-file none --list-type binaries-only --message-format json >"$metadata"
+step compile cargo nextest list --cargo-profile "$profile" "${cargo_args[@]}" --user-config-file none --list-type binaries-only --message-format json >"$metadata"
 status=0
 common=(--binaries-metadata "$metadata" --user-config-file none --ignore-default-filter --no-fail-fast --no-tests=fail "${configs[@]}")
 step ordinary cargo nextest run "${common[@]}" --run-ignored default || status=1
@@ -41,6 +42,6 @@ if [[ -n "$ignored" ]]; then
     step ignored cargo nextest run "${common[@]}" --run-ignored only -E "$ignored" || status=1
 fi
 if ((doc_count)); then
-    step doctests cargo test --doc "${doc_args[@]}" || status=1
+    step doctests cargo test --doc --profile "$profile" --no-fail-fast "${doc_args[@]}" || status=1
 fi
 exit "$status"
