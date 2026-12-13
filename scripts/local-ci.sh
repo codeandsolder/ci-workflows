@@ -430,7 +430,7 @@ rust_job() {
     if [[ -n "$affected_package" ]]; then
         [[ -z "$STRICT_SUITES$directories$test_suites$plain_suites$native_action$changed_commands" && -n "$command" ]] || fail "affected-package requires command-only validation"
         local scope
-        scope=$(bash "$shared/scripts/cargo-package-scope.sh" "$affected_package" "$base" "$head")
+        scope=$(bash "$shared/policy-wasm/host.sh" cargo-package-scope "$affected_package" "$base" "$head")
         if [[ "$scope" == false ]]; then
             printf 'Cargo package %s unaffected; skipped compilation.\n' "$affected_package"
             return

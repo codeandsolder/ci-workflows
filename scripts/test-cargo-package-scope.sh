@@ -25,7 +25,7 @@ printf '[dependencies]\ntransitive = { path = "../transitive" }\n' >> dep/Cargo.
 cargo generate-lockfile --offline
 git add .
 git commit -qm base
-scope() { bash "$provider/scripts/cargo-package-scope.sh" app "$1" "$2"; }
+scope() { bash "$provider/policy-wasm/host.sh" cargo-package-scope app "$1" "$2"; }
 change() {
     local path=$1 expected=$2
     printf '// change\n' >> "$path"
@@ -46,7 +46,7 @@ change dep/extra.rs true
 git mv dep/extra.rs other/moved.rs
 git commit -qm move
 [[ $(scope HEAD^ HEAD) == true ]]
-if bash "$provider/scripts/cargo-package-scope.sh" unknown HEAD^ HEAD; then
+if bash "$provider/policy-wasm/host.sh" cargo-package-scope unknown HEAD^ HEAD; then
     echo 'Unknown package accepted' >&2
     exit 1
 fi

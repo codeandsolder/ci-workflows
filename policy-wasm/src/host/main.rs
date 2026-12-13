@@ -15,6 +15,7 @@ mod impact_driver;
 mod impact_types;
 mod language_quality;
 mod native_automerge;
+mod package_scope;
 mod provider_pin;
 mod quarantine;
 mod quarantine_http;
@@ -131,6 +132,7 @@ fn run() -> Result<ExitCode> {
         "plain-suites" => suite_driver::plain(&policy, rest)?,
         "ci-plan" => ci_plan::run(&policy, rest)?,
         "health" => health::run(&policy, rest)?,
+        "cargo-package-scope" => package_scope::run(&policy.root, rest)?,
         "provider-scope" if rest.is_empty() => git_validation::provider_scope(&policy.root)?,
         "changed-validation" => {
             let root = checked(

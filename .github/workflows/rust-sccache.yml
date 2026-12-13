@@ -347,7 +347,7 @@ jobs:
           fi
 
       - name: Install native suite transport
-        if: inputs.strict-suites != '' || inputs.plain-test-suites != ''
+        if: inputs.strict-suites != '' || inputs.plain-test-suites != '' || inputs.affected-package != ''
         uses: ./.ci-workflows/.github/actions/install-ci-host
 
       - name: Prepare strict Rust scopes
@@ -437,7 +437,9 @@ jobs:
           set -euo pipefail
           run=true
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            run=$(bash .ci-workflows/scripts/cargo-package-scope.sh "$AFFECTED_PACKAGE" HEAD^1 HEAD)
+            "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json cargo-package-scope "$AFFECTED_PACKAGE" HEAD^1 HEAD > "$RUNNER_TEMP/package-scope"
+            run=$(<"$RUNNER_TEMP/package-scope")
+            [[ "$run" == true || "$run" == false ]]
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "Cargo package $AFFECTED_PACKAGE requires validation: $run"

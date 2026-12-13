@@ -139,6 +139,16 @@ jobs:
             --manifest-path .ci-workflows/languages/wgsl/Cargo.toml \
             --target-dir "$RUNNER_TEMP/wgsl-quality-target" -- \
             "$GITHUB_WORKSPACE" "$RUNNER_TEMP/shared-quality-languages.json"
+      - name: Run declared static checks
+        if: ${{ !cancelled() && (inputs.toml-format || inputs.spelling || inputs.command != '') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOML_FORMAT: ${{ inputs.toml-format }}
+          SPELLING: ${{ inputs.spelling }}
+          STATIC_COMMAND: ${{ inputs.command }}
+        run: |
+          bash .ci-workflows/scripts/static-quality.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ci-static" "$TOML_FORMAT" "$SPELLING" "$STATIC_COMMAND"
       - name: Finalize managed sccache for WGSL
         if: always()
         uses: ./.ci-workflows/.github/actions/finalize-sccache
@@ -186,13 +196,3 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           pr-head-sha: ${{ github.event.pull_request.head.sha || '' }}
-      - name: Run declared static checks
-        if: ${{ !cancelled() && (inputs.toml-format || inputs.spelling || inputs.command != '') }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TOML_FORMAT: ${{ inputs.toml-format }}
-          SPELLING: ${{ inputs.spelling }}
-          STATIC_COMMAND: ${{ inputs.command }}
-        run: |
-          bash .ci-workflows/scripts/static-quality.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ci-static" "$TOML_FORMAT" "$SPELLING" "$STATIC_COMMAND"
