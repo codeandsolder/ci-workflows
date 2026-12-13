@@ -223,13 +223,19 @@ selection, doctests, continuous profiling and compile-once sharded execution.
 The provider smoke verifies real merged reports from independent execution
 runners and nested workspaces.
 
+Strict Rust scopes may select an explicit named Cargo `profile`. The
+strict gate binds that choice into its split-phase preflight plan; profile
+selection does not modify source or dependency policy. Align the profile
+with ordinary test compilation when the desired build configuration matches.
+
 ## Uninstrumented full test suites
 
 Use `plain-test-suites` for routine native Linux x64 callers that require
 full tests without affected-test or profiling instrumentation. Each scope
 compiles its exact Cargo selection once, executes ordinary tests in
-parallel with Nextest, and optionally runs an explicit ignored-test
-filter against the same binary metadata. Doctests are a separate Cargo
+parallel with Nextest. Explicit named ordinary or ignored executions,
+with optional filters, launchers and thread counts, reuse the same binary
+metadata rather than rebuilding the Cargo scope. Doctests are a separate Cargo
 scope because Nextest cannot execute them. In a routine, native, full-phase
 job, instrumented `test-suites` and uninstrumented `plain-test-suites` may
 coexist. Keep their test selections disjoint; coverage reports describe only
@@ -238,7 +244,7 @@ the instrumented scopes. Sharded jobs do not admit plain scopes.
 ~~~yaml
 with:
   plain-test-suites: |
-    [{"name":"native","cargo":["--workspace","--locked"],"ignored-filter":"binary(=native_reference)","doctests":["--workspace","--locked"]}]
+    [{"name":"native","cargo":["--workspace","--locked"],"runs":[{"name":"ordinary","mode":"ordinary"},{"name":"gpu","mode":"ignored","filter":"binary(=native_reference)","launcher":["xvfb-run","-a"],"test-threads":1}],"doctests":["--workspace","--locked"]}]
 ~~~
 
 The local host adapter schedules the verified dependency DAG using at most

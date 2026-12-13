@@ -256,6 +256,18 @@ fn inspect_job(
     lifecycle.violations(label, out);
 }
 
+/// Enforce the source-only command contract before executing caller scripts.
+pub fn source_command(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Read;
+    let mut command = String::new();
+    std::io::stdin().read_to_string(&mut command)?;
+    let findings = Scanner::new()?.inspect(&command, root, Some(root));
+    if findings.compiles || !findings.unresolved.is_empty() {
+        return Err(format!("Source-only validation may not invoke Rust compilation or unresolved shell programs: {:?}", findings.unresolved).into());
+    }
+    Ok(())
+}
+
 pub fn inspect(
     root: &Path,
     strict_ref: Option<&str>,

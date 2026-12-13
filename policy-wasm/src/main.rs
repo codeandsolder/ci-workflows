@@ -143,6 +143,7 @@ fn dispatch_checkout_policy(root: &Path, policy: &str) -> Result<bool, Box<dyn E
         "strict-suite-plan" | "plain-suite-plan" => suite_plan::execute(root, policy)?,
         "dependency-directories" | "dependency-report" => dependency_report::execute(root, policy)?,
         "renovate-config" => renovate_config::execute(root)?,
+        "source-command" => cache::source_command(root)?,
         _ => return Ok(false),
     }
     Ok(true)

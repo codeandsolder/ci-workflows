@@ -97,6 +97,10 @@ fn phase(
     phase: &str,
     plan: Option<&Path>,
 ) -> Result<()> {
+    let mut cargo = scope.cargo.clone();
+    if let Some(profile) = &scope.profile {
+        cargo.extend(["--profile".to_owned(), profile.clone()]);
+    }
     let mut child = Command::new("bash");
     child
         .arg(gate.join("scripts/strict_clippy.sh"))
@@ -108,7 +112,7 @@ fn phase(
             gate.join(".github/actions/rust-strict"),
         )
         .env("RUST_SKILLS2_WORKING_DIRECTORY", directory)
-        .env("RUST_SKILLS2_CARGO_ARGS", scope.cargo.join(" "))
+        .env("RUST_SKILLS2_CARGO_ARGS", cargo.join(" "))
         .env("RUST_SKILLS2_ALLOW_TEST_PANICS", scope.panics.to_string());
     if let Some(plan) = plan {
         child.arg("--plan").arg(plan);
@@ -301,7 +305,9 @@ pub fn plain(policy: &Policy, args: &[String]) -> Result<()> {
         };
         let status = command
             .arg(&runner)
-            .arg(&scope.ignored)
+            .arg(&scope.name)
+            .arg(&scope.profile)
+            .arg(serde_json::to_string(&scope.runs)?)
             .arg(scope.doctests.len().to_string())
             .args(&scope.doctests)
             .args(&scope.cargo)

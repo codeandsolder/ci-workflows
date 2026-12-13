@@ -27,6 +27,12 @@ normalize() {
     done < "$manifest"
     if ((${#seen[@]})); then printf '%s\n' "${seen[@]}" | LC_ALL=C sort; fi
 }
+# An unversioned prerequisite is already satisfied by an installed package.
+# Explicit versions, patterns and verified archives retain apt semantics.
+installed() {
+    [[ $1 =~ ^[a-z0-9][a-z0-9+.-]+(:[a-z0-9][a-z0-9-]*)?$ ]] &&
+        [[ $(dpkg-query -W -f='${db:Status-Status}' -- "$1" 2>/dev/null) == installed ]]
+}
 requested=()
 declare -A pinned_versions=()
 scratch=''
@@ -43,7 +49,10 @@ if [[ -n $manifest && ( -e $manifest || -L $manifest ) ]]; then
         normalized=$(normalize "$manifest")
         if [[ -n $normalized ]]; then
             while read -r name digest url; do
-                if [[ -z $digest ]]; then requested+=("$name"); continue; fi
+                if [[ -z $digest ]]; then
+                    if ! installed "$name"; then requested+=("$name"); fi
+                    continue
+                fi
                 if [[ -z $scratch ]]; then scratch=$(mktemp -d); chmod 755 "$scratch"; fi
                 archive=$scratch/$name.deb
                 # GitHub's release-asset proxy can return nonstandard transient
@@ -60,7 +69,11 @@ if [[ -n $manifest && ( -e $manifest || -L $manifest ) ]]; then
         fi
     fi
 fi
-read -r -a host <<< "$host_packages"
+read -r -a host_candidates <<< "$host_packages"
+host=()
+for name in "${host_candidates[@]}"; do
+    if ! installed "$name"; then host+=("$name"); fi
+done
 if ((${#requested[@]} + ${#host[@]})); then
     sudo apt-get update
     if ((${#requested[@]})); then sudo apt-get install -y --no-install-recommends -- "${requested[@]}"; fi

@@ -20,7 +20,7 @@ git -C "$repo" config user.email ci-fixture@example.invalid
 git -C "$repo" remote add origin https://github.com/codeandsolder/local-ci-fixture.git
 printf 'base\n' >"$repo/README.md"
 mkdir -p "$repo/src" "$tmp/target" "$repo/tools/nested/src"
-printf '[package]\nname = "local-ci-fixture"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n' >"$repo/Cargo.toml"
+printf '[package]\nname = "local-ci-fixture"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n[profile.ci]\ninherits = "dev"\ndebug-assertions = false\n' >"$repo/Cargo.toml"
 printf '[toolchain]\nchannel = "%s"\n' "$RUSTUP_TOOLCHAIN" >"$repo/rust-toolchain.toml"
 cat >"$repo/src/lib.rs" <<'RS'
 /// Return the fixture answer.
@@ -39,6 +39,13 @@ mod tests {
     #[ignore = "fixture exercises explicit native-reference selection"]
     fn native_reference() {
         assert_eq!(super::answer(), 42);
+    }
+    #[test]
+    #[ignore = "fixture checks custom Cargo profile selection"]
+    fn custom_profile() {
+        assert!(!cfg!(debug_assertions));
+        assert_eq!(option_env!("CI_PROFILE_TEST"), Some("profile"));
+        assert_eq!(std::env::var("CI_PROFILE_TEST").as_deref(), Ok("profile"));
     }
 }
 RS
@@ -90,7 +97,7 @@ jobs:
       reference-input-cache-glob: README.md
       prepare-command: cat >/dev/null; exit 0
       test-suites: '[{"name":"instrumented-nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
-      plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"ignored-filter":"test(=tests::native_reference)"}]'
+      plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"runs":[{"name":"ordinary","mode":"ordinary"},{"name":"ignored","mode":"ignored","filter":"test(=tests::native_reference)"}]},{"name":"custom","profile":"ci","cargo":["--locked","--lib","--config","env.CI_PROFILE_TEST=\\\"profile\\\""],"runs":[{"name":"ordinary","mode":"ordinary"},{"name":"ignored","mode":"ignored","filter":"test(=tests::custom_profile)","launcher":["env"],"test-threads":1}],"doctests":["--locked"]}]'
       command: cargo doc --locked --no-deps
   rust-second:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
@@ -143,6 +150,8 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::native_reference'* ]]
+    [[ $(<"$tmp/pass.log") == *'tests::custom_profile'* ]]
+    [[ -d "$CARGO_TARGET_DIR/ci" ]]
     [[ $(<"$tmp/pass.log") == *'instrumented_nested_scope_runs'* ]]
     [[ $(<"$tmp/preflight.log") != *'instrumented_nested_scope_runs'* ]]
     [[ $(<"$tmp/pass.log") == *'Timing: native test compile '* ]]

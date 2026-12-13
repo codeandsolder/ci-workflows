@@ -2,10 +2,13 @@
 # Build the native test graph once and reuse its exact binaries for both
 # ordinary and explicitly selected ignored tests. No profiling is enabled.
 set -euo pipefail
-[[ $# -ge 3 && "$2" =~ ^[0-9]+$ ]] || exit 2
-ignored=$1
-doc_count=$2
-shift 2
+[[ $# -ge 5 && "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ && "$2" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ && "$4" =~ ^[0-9]+$ ]] || exit 2
+scope=$1
+profile=$2
+runs=$3
+doc_count=$4
+shift 4
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 ((doc_count < $#)) || exit 2
 doc_args=("${@:1:doc_count}")
 shift "$doc_count"
@@ -29,18 +32,30 @@ step() {
     printf 'Native test stage: %s\n' "$1" >&2
     local name=$1
     shift
-    "$@" || rc=$?
+    bash "$here/cache-stage.sh" "plain-$scope-$name" "$@" || rc=$?
     printf 'Timing: native test %s %ss (exit %s)\n' "$name" "$((SECONDS-start))" "$rc" >&2
     return "$rc"
 }
-step compile cargo nextest list "${cargo_args[@]}" --user-config-file none --list-type binaries-only --message-format json >"$metadata"
+step compile cargo nextest list --cargo-profile "$profile" "${cargo_args[@]}" --user-config-file none --list-type binaries-only --message-format json >"$metadata"
 status=0
 common=(--binaries-metadata "$metadata" --user-config-file none --ignore-default-filter --no-fail-fast --no-tests=fail "${configs[@]}")
-step ordinary cargo nextest run "${common[@]}" --run-ignored default || status=1
-if [[ -n "$ignored" ]]; then
-    step ignored cargo nextest run "${common[@]}" --run-ignored only -E "$ignored" || status=1
-fi
+while IFS= read -r run; do
+    name=$(jq -er .name <<< "$run")
+    mode=$(jq -er .mode <<< "$run")
+    filter=$(jq -r .filter <<< "$run")
+    threads=$(jq -r '.["test-threads"] // empty' <<< "$run")
+    mapfile -t launcher < <(jq -r '.launcher[]' <<< "$run")
+    case "$mode" in
+        ordinary) ignored_mode=default ;;
+        ignored) ignored_mode=only ;;
+        *) exit 2 ;;
+    esac
+    options=(--run-ignored "$ignored_mode")
+    if [[ -n "$filter" ]]; then options+=(-E "$filter"); fi
+    if [[ -n "$threads" ]]; then options+=(--test-threads "$threads"); fi
+    step "$name" "${launcher[@]}" cargo nextest run "${common[@]}" "${options[@]}" || status=1
+done < <(jq -c '.[]' <<< "$runs")
 if ((doc_count)); then
-    step doctests cargo test --doc "${doc_args[@]}" || status=1
+    step doctests cargo test --doc --profile "$profile" --no-fail-fast "${doc_args[@]}" || status=1
 fi
 exit "$status"

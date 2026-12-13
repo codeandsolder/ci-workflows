@@ -3,6 +3,22 @@ name: Shared source quality modules
 on:
   workflow_call:
     inputs:
+      candidate-tool-bundle-digest:
+        description: Exact same-run tool archive digest for provider self-qualification only
+        type: string
+        default: ""
+      toml-format:
+        description: Check TOML formatting with pinned Taplo
+        type: boolean
+        default: false
+      spelling:
+        description: Check source spelling with pinned typos
+        type: boolean
+        default: false
+      command:
+        description: Additional project-specific static checks (not compilation)
+        type: string
+        default: ""
       clone-regression:
         description: Run the mandatory base-relative duplicate-code gate on this same runner
         type: boolean
@@ -61,14 +77,12 @@ jobs:
             .github/actions/no-javascript
             .github/actions/shell-quality
             .github/actions/javascript-quality
-            .github/actions/setup-sccache
-            .github/actions/finalize-sccache
-            .github/actions/install-rust-toolchain
-            .github/actions/resolve-rust-toolchain
+            .github/actions/wgsl-quality
+            .github/actions/static-quality
             policy-wasm
             rust-toolchain.toml
             languages/tools
-            languages/wgsl
+            scripts/static-quality.sh
             languages/java
           sparse-checkout-cone-mode: false
       - name: Reject tracked JavaScript and TypeScript
@@ -96,39 +110,19 @@ jobs:
         uses: codeandsolder/rust-skills2/.github/actions/python-strict@a21636e450c930a1fe986d423e86a4b172edcc7f # ci-policy
         with:
           ban-python-outside-ci: "false"
-      - name: Resolve quarantined compiler for WGSL
-        id: wgsl-compiler
-        if: ${{ success() && steps.detect.outcome == 'success' && inputs.wgsl && steps.detect.outputs.has-wgsl == 'true' }}
-        uses: ./.ci-workflows/.github/actions/resolve-rust-toolchain
-        with:
-          fallback-repository-path: .ci-workflows
-      - name: Install resolved Rust for WGSL
-        id: wgsl-rust
-        if: ${{ success() && steps.wgsl-compiler.outcome == 'success' }}
-        uses: ./.ci-workflows/.github/actions/install-rust-toolchain
-        with:
-          toolchain: ${{ steps.wgsl-compiler.outputs.channel }}
-      - name: Configure managed sccache for WGSL
-        id: wgsl-cache
-        if: ${{ success() && steps.wgsl-rust.outcome == 'success' }}
-        uses: ./.ci-workflows/.github/actions/setup-sccache
-        with:
-          rust-toolchain: ${{ steps.wgsl-compiler.outputs.channel }}
-          rustflags: ""
-          repository-path: .ci-workflows
-          cache-scope: shared-wgsl-quality
       - name: Check tracked WGSL with Naga
-        if: ${{ success() && steps.wgsl-cache.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo "+${{ steps.wgsl-compiler.outputs.channel }}" run --locked \
-            --manifest-path .ci-workflows/languages/wgsl/Cargo.toml \
-            --target-dir "$RUNNER_TEMP/wgsl-quality-target" -- \
-            "$GITHUB_WORKSPACE" "$RUNNER_TEMP/shared-quality-languages.json"
-      - name: Finalize managed sccache for WGSL
-        if: always()
-        uses: ./.ci-workflows/.github/actions/finalize-sccache
+        if: ${{ !cancelled() && steps.detect.outcome == 'success' && inputs.wgsl && steps.detect.outputs.has-wgsl == 'true' }}
+        uses: ./.ci-workflows/.github/actions/wgsl-quality
+        with:
+          manifest: ${{ runner.temp }}/shared-quality-languages.json
+          candidate-digest: ${{ inputs.candidate-tool-bundle-digest }}
+      - name: Run declared static checks
+        if: ${{ !cancelled() && (inputs.toml-format || inputs.spelling || inputs.command != '') }}
+        uses: ./.ci-workflows/.github/actions/static-quality
+        with:
+          toml-format: ${{ inputs.toml-format }}
+          spelling: ${{ inputs.spelling }}
+          command: ${{ inputs.command }}
       - name: Install Java for PMD
         id: jdk
         if: ${{ success() && steps.detect.outcome == 'success' && inputs.java && steps.detect.outputs.has-java == 'true' }}

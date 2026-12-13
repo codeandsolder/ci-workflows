@@ -6,7 +6,7 @@ The reusable workflow .github/workflows/source-quality.yml uses one Linux X64 ru
 
 Invoke the reusable workflow as a normal job, pinned to a full merged commit SHA followed by the branch comment "# main" so Renovate can advance it.
 
-The default checks are blocking ShellCheck for Bash/POSIX scripts, shfmt syntax parsing (also parses Zsh), a repository-wide ban on tracked JavaScript/TypeScript (Oxlint correctness only for explicit exceptions), Java PMD 7.29.0, and CPU-only Naga 30.0.2 WGSL parsing and semantic validation. Versioned binaries (ShellCheck 0.11.0, shfmt 3.14.1 and Oxlint 1.95.0) are installed in runner temp and SHA256-verified.
+The default checks are blocking ShellCheck for Bash/POSIX scripts, shfmt syntax parsing (also parses Zsh), a repository-wide ban on tracked JavaScript/TypeScript (Oxlint correctness only for explicit exceptions), Java PMD 7.29.0, and CPU-only Naga (version locked by the tool recipe) WGSL parsing and semantic validation. Versioned binaries (ShellCheck 0.11.0, shfmt 3.14.1 and Oxlint 1.95.0) are installed in runner temp and SHA256-verified.
 
 Optional workflow inputs:
 - shell-format: true — enforce shfmt formatting, not just syntax. Enable only after normalizing each consumer.
@@ -31,7 +31,7 @@ Many Rust applications concatenate several WGSL snippets into an actual shader m
 
 All referenced sources must be Git-tracked regular files in the caller checkout. Every declared group is validated as one complete shader; any unreferenced WGSL is independently validated. Deliberately invalid fixtures can be listed under negative_tests, and must actually fail validation. There are no generic ignore globs or silent exclusions. If shader text is generated dynamically, native application tests must continue to test that generated text; this source-only gate does not replace them.
 
-The Naga Cargo manifest declares its own empty workspace, so the checked-out policy remains independent of arbitrary caller Cargo workspaces (including root workspace lints, patches and lockfiles). A hosted regression checks this in a synthetic nested workspace. The Naga validator is locked in languages/wgsl/Cargo.lock and compiled using the existing managed sccache on stable Rust only when WGSL is present. It runs in the default debug profile, because Naga source validation does not benefit from release optimizations and those can turn a small check into minutes of compiler work. Build outputs remain in runner temp.
+The Naga validator has its own independent workspace under `languages/tools/wgsl`. Its source and locked dependencies participate in the immutable tool-bundle identity. The provider compiles it once with canonical sccache, includes source and dependency notices, and exercises valid and invalid shaders before publishing. Consumer source-quality jobs only install and execute the verified prebuilt tool; they do not install Rust or initialize a compiler cache for WGSL. The candidate provider uses the exact bundle built by its release-tool validation job.
 
 ## GitHub Actions quality
 

@@ -13,6 +13,18 @@ on:
         required: false
         type: string
         default: ""
+      ci-tools:
+        description: Space-separated immutable shared CI tools; cargo-hack and cargo-nextest also support non-Linux release hosts
+        type: string
+        default: ""
+      wasm-bindgen-lockfile:
+        description: Cargo.lock path containing the unique wasm-bindgen crate version; empty skips browser tool installation
+        type: string
+        default: ""
+      affected-package:
+        description: For a command-only Cargo job, skip PR compilation when the package's complete local dependency closure is unaffected
+        type: string
+        default: ""
       failure-artifact-path:
         description: Repository-relative diagnostic artifact paths to upload on failed public CI; empty disables uploads
         type: string
@@ -121,6 +133,10 @@ on:
         required: false
         default: "false"
         type: string
+      runtime-packages:
+        description: Provision the project's native runtime manifest; disable for independent cross-target compilation
+        type: boolean
+        default: true
       apt-packages:
         description: Space-separated explicit host prerequisites; project runtime packages use .sccache-runtime-packages
         required: false
@@ -132,7 +148,7 @@ on:
         default: ""
         type: string
       plain-test-suites:
-        description: JSON array of uninstrumented full Nextest scopes with optional ignored-test filter and doctests; compile once
+        description: JSON array of uninstrumented Nextest scopes with named executions and doctests; compile each scope once
         required: false
         default: ""
         type: string
@@ -193,7 +209,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The Git baseline SHA may be outside a PR's default shallow clone.
-          fetch-depth: ${{ (inputs.test-suites != '' || inputs.test-phase != 'full') && '0' || (inputs.strict-suites != '' && '2' || '1') }}
+          fetch-depth: ${{ (inputs.test-suites != '' || inputs.test-phase != 'full') && '0' || ((inputs.strict-suites != '' || inputs.affected-package != '') && '2' || '1') }}
           submodules: ${{ inputs.checkout-submodules }}
 
       - name: Checkout shared CI implementation
@@ -225,6 +241,8 @@ jobs:
         shell: bash
         env:
           VALIDATION_TIER: ${{ inputs.validation-tier }}
+          AFFECTED_PACKAGE: ${{ inputs.affected-package }}
+          HAS_SCOPED_INCOMPATIBLE_INPUTS: ${{ inputs.strict-suites != '' || inputs.dependency-directories != '' || inputs.test-suites != '' || inputs.plain-test-suites != '' || inputs.test-phase != 'full' || inputs.native-action-manifest != '' || inputs.changed-commands != '' || inputs.reference-input-cache-glob != '' || inputs.command == '' }}
           HAS_STRICT_SUITES: ${{ inputs.strict-suites != '' }}
           HAS_DEPENDENCY_DIRECTORIES: ${{ inputs.dependency-directories != '' }}
           CACHE_EXECUTION: ${{ inputs.cache-execution }}
@@ -238,6 +256,10 @@ jobs:
           PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
           TEST_DEPENDENCIES_SUCCEEDED: ${{ inputs.test-dependencies-succeeded }}
         run: |
+          if [[ -n "$AFFECTED_PACKAGE" && "$HAS_SCOPED_INCOMPATIBLE_INPUTS" == true ]]; then
+            echo "Affected-package selection requires a command-only validation job" >&2
+            exit 2
+          fi
           case "$VALIDATION_TIER" in
             routine|release) ;;
             *) echo "Unknown validation-tier: $VALIDATION_TIER" >&2; exit 2 ;;
@@ -325,7 +347,7 @@ jobs:
           fi
 
       - name: Install native suite transport
-        if: inputs.strict-suites != '' || inputs.plain-test-suites != ''
+        if: inputs.strict-suites != '' || inputs.plain-test-suites != '' || inputs.affected-package != ''
         uses: ./.ci-workflows/.github/actions/install-ci-host
 
       - name: Prepare strict Rust scopes
@@ -404,7 +426,26 @@ jobs:
             rustup component add --toolchain "$RUST_TOOLCHAIN" clippy rustfmt
           fi
 
+      - name: Select affected Cargo package validation
+        id: package-scope
+        if: inputs.affected-package != ''
+        shell: bash
+        env:
+          AFFECTED_PACKAGE: ${{ inputs.affected-package }}
+          RUSTUP_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
+        run: |
+          set -euo pipefail
+          run=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json cargo-package-scope "$AFFECTED_PACKAGE" HEAD^1 HEAD > "$RUNNER_TEMP/package-scope"
+            run=$(<"$RUNNER_TEMP/package-scope")
+            [[ "$run" == true || "$run" == false ]]
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Cargo package $AFFECTED_PACKAGE requires validation: $run"
+
       - name: Configure runner-local Cargo target
+        if: steps.package-scope.outputs.run != 'false'
         shell: bash
         run: |
           set -euo pipefail
@@ -443,6 +484,7 @@ jobs:
           "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites preflight .rust-skills2-gate "$STRICT_SUITES"
 
       - name: Install remaining Rust components and targets
+        if: steps.package-scope.outputs.run != 'false'
         shell: bash
         env:
           RUST_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
@@ -499,7 +541,7 @@ jobs:
           cargo +"$RUST_TOOLCHAIN" --version
 
       - name: Isolate compiler cache daemon from test-managed sccache daemons
-        if: ${{ inputs.isolate-public-sccache-server && !github.event.repository.private }}
+        if: steps.package-scope.outputs.run != 'false' && (inputs.isolate-public-sccache-server && !github.event.repository.private)
         shell: bash
         run: |
           set -euo pipefail
@@ -510,6 +552,7 @@ jobs:
           echo "SCCACHE_SERVER_UDS=$RUNNER_TEMP/ci-compiler-sccache.sock" >> "$GITHUB_ENV"
 
       - name: Setup mandatory sccache
+        if: steps.package-scope.outputs.run != 'false'
         uses: ./.ci-workflows/.github/actions/setup-sccache
         with:
           rust-toolchain: ${{ steps.compiler.outputs.channel }}
@@ -524,26 +567,64 @@ jobs:
           cache-scope: ${{ inputs.sccache-cache-scope || format('{0}:{1}:{2}{3}{4}', inputs.command, inputs.rust-targets, format('{0}:{1}', inputs.test-suites, inputs.plain-test-suites), inputs.strict-suites != '' && format(':{0}', inputs.strict-suites) || '', inputs.prepare-command != '' && format(':prepare:{0}', inputs.prepare-command) || '') }}
 
       - name: Prepare declared native build dependencies
-        if: inputs.apt-packages != '' || (runner.os == 'Linux' && inputs.cache-execution == 'native')
+        if: steps.package-scope.outputs.run != 'false' && (inputs.apt-packages != '' || (inputs.runtime-packages && runner.os == 'Linux' && inputs.cache-execution == 'native'))
         uses: ./.ci-workflows/.github/actions/native-packages
         with:
           mode: ${{ github.event.repository.private && 'managed' || 'hosted' }}
           host-packages: ${{ inputs.apt-packages }}
-          manifest: ${{ runner.os == 'Linux' && inputs.cache-execution == 'native' && '.sccache-runtime-packages' || '' }}
+          manifest: ${{ inputs.runtime-packages && runner.os == 'Linux' && inputs.cache-execution == 'native' && '.sccache-runtime-packages' || '' }}
 
       - name: Provision explicitly requested uv
-        if: ${{ inputs.uv-version != '' }}
+        if: steps.package-scope.outputs.run != 'false' && (inputs.uv-version != '')
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ inputs.uv-version }}
           enable-cache: false
 
       - name: Provision explicitly requested Node.js
-        if: ${{ inputs.node-version != '' }}
+        if: steps.package-scope.outputs.run != 'false' && (inputs.node-version != '')
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ inputs.node-version }}
           package-manager-cache: false
+
+      - name: Install additional shared CI tools
+        if: steps.package-scope.outputs.run != 'false' && inputs.ci-tools != '' && runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_TOOLS: ${{ inputs.ci-tools }}
+        run: |
+          set -euo pipefail
+          read -r -a tools <<< "$CI_TOOLS"
+          bash .ci-workflows/scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-extra-tools" "${tools[@]}" >> "$GITHUB_PATH"
+
+      - name: Resolve portable Cargo tool releases
+        id: portable-tools
+        if: steps.package-scope.outputs.run != 'false' && inputs.ci-tools != '' && runner.os != 'Linux'
+        shell: bash
+        env:
+          CI_TOOLS: ${{ inputs.ci-tools }}
+        run: |
+          set -euo pipefail
+          read -r -a tools <<< "$CI_TOOLS"
+          specs=$(bash .ci-workflows/scripts/portable-ci-tools.sh "${tools[@]}")
+          echo "specs=$specs" >> "$GITHUB_OUTPUT"
+
+      - name: Install shared Cargo tools on non-Linux hosts
+        if: steps.portable-tools.outcome == 'success'
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: ${{ steps.portable-tools.outputs.specs }}
+
+      - name: Install exact wasm-bindgen browser tools
+        if: steps.package-scope.outputs.run != 'false' && inputs.wasm-bindgen-lockfile != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WASM_BINDGEN_LOCKFILE: ${{ inputs.wasm-bindgen-lockfile }}
+        run: |
+          bash .ci-workflows/scripts/install-wasm-bindgen.sh "$WASM_BINDGEN_LOCKFILE" "$RUNNER_TEMP/ci-wasm-bindgen" >> "$GITHUB_PATH"
 
       - name: Check immutable reference cache key
         id: reference-input-key
@@ -565,7 +646,7 @@ jobs:
           key: ${{ steps.reference-input-key.outputs.key }}
 
       - name: Prepare explicit caller prerequisites
-        if: inputs.prepare-command != ''
+        if: steps.package-scope.outputs.run != 'false' && (inputs.prepare-command != '')
         shell: bash
         run: |
           set -euo pipefail
@@ -590,7 +671,7 @@ jobs:
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
           STRICT_PLAN_DIR: ${{ steps.strict-early.outputs.plan-dir || steps.strict-late.outputs.plan-dir }}
         run: |
-          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites compile .rust-skills2-gate "$STRICT_SUITES"
+          bash .ci-workflows/scripts/cache-stage.sh strict-lint "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites compile .rust-skills2-gate "$STRICT_SUITES"
 
       - name: Run unified authoritative Rust test suite
         if: inputs.test-suites != '' || inputs.test-phase != 'full'
@@ -603,7 +684,7 @@ jobs:
           shard-index: ${{ inputs.test-shard-index }}
           archive-assets: ${{ inputs.test-archive-assets }}
 
-      - name: Install pinned Nextest for uninstrumented tests
+      - name: Install pinned Nextest
         if: inputs.plain-test-suites != '' && inputs.test-suites == ''
         shell: bash
         env:
@@ -629,11 +710,12 @@ jobs:
         run: bash .ci-workflows/scripts/native-command-action.sh "$NATIVE_ACTION_MANIFEST" "$NATIVE_ACTION_EXECUTION"
 
       - name: Run additional caller validation
-        if: inputs.command != ''
+        if: steps.package-scope.outputs.run != 'false' && (inputs.command != '')
         shell: bash
+        env:
+          CALLER_COMMAND: ${{ inputs.command }}
         run: |
-          set -euo pipefail
-          ${{ inputs.command }}
+          bash .ci-workflows/scripts/cache-stage.sh caller-validation bash -euo pipefail -c "$CALLER_COMMAND"
 
       - name: Run path-scoped caller validation
         if: inputs.changed-commands != ''
