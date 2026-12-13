@@ -3,6 +3,10 @@ name: Shared source quality modules
 on:
   workflow_call:
     inputs:
+      clone-regression:
+        description: Run the mandatory base-relative duplicate-code gate on this same runner
+        type: boolean
+        default: false
       java:
         description: Enforce shared PMD rules when Java is tracked
         type: boolean
@@ -42,16 +46,18 @@ jobs:
       - name: Checkout caller source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
+          persist-credentials: ${{ inputs.clone-regression }}
       - name: Checkout shared language modules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .shared-language-quality
+          path: .ci-workflows
           persist-credentials: false
           sparse-checkout: |
             .github/actions/detect-languages
+            .github/actions/clone-regression
+            .github/scripts/run-clone-regression.sh
             .github/actions/no-javascript
             .github/actions/shell-quality
             .github/actions/javascript-quality
@@ -67,22 +73,22 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Reject tracked JavaScript and TypeScript
         if: inputs.ban-javascript
-        uses: ./.shared-language-quality/.github/actions/no-javascript
+        uses: ./.ci-workflows/.github/actions/no-javascript
       - name: Detect tracked source languages
         id: detect
-        uses: ./.shared-language-quality/.github/actions/detect-languages
+        uses: ./.ci-workflows/.github/actions/detect-languages
         with:
           source-root: ${{ github.workspace }}
           manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Check tracked shell sources
         if: ${{ !cancelled() && steps.detect.outcome == 'success' && inputs.shell && steps.detect.outputs.has-shell == 'true' }}
-        uses: ./.shared-language-quality/.github/actions/shell-quality
+        uses: ./.ci-workflows/.github/actions/shell-quality
         with:
           manifest: ${{ runner.temp }}/shared-quality-languages.json
           shell-format: ${{ inputs.shell-format }}
       - name: Check tracked JavaScript and TypeScript
         if: ${{ !cancelled() && steps.detect.outcome == 'success' && !inputs.ban-javascript && inputs.javascript && (steps.detect.outputs.javascript-count != '0' || steps.detect.outputs.typescript-count != '0') }}
-        uses: ./.shared-language-quality/.github/actions/javascript-quality
+        uses: ./.ci-workflows/.github/actions/javascript-quality
         with:
           manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Strict Ruff and ty for standalone Python projects
@@ -93,23 +99,23 @@ jobs:
       - name: Resolve quarantined compiler for WGSL
         id: wgsl-compiler
         if: ${{ success() && steps.detect.outcome == 'success' && inputs.wgsl && steps.detect.outputs.has-wgsl == 'true' }}
-        uses: ./.shared-language-quality/.github/actions/resolve-rust-toolchain
+        uses: ./.ci-workflows/.github/actions/resolve-rust-toolchain
         with:
-          fallback-repository-path: .shared-language-quality
+          fallback-repository-path: .ci-workflows
       - name: Install resolved Rust for WGSL
         id: wgsl-rust
         if: ${{ success() && steps.wgsl-compiler.outcome == 'success' }}
-        uses: ./.shared-language-quality/.github/actions/install-rust-toolchain
+        uses: ./.ci-workflows/.github/actions/install-rust-toolchain
         with:
           toolchain: ${{ steps.wgsl-compiler.outputs.channel }}
       - name: Configure managed sccache for WGSL
         id: wgsl-cache
         if: ${{ success() && steps.wgsl-rust.outcome == 'success' }}
-        uses: ./.shared-language-quality/.github/actions/setup-sccache
+        uses: ./.ci-workflows/.github/actions/setup-sccache
         with:
           rust-toolchain: ${{ steps.wgsl-compiler.outputs.channel }}
           rustflags: ""
-          repository-path: .shared-language-quality
+          repository-path: .ci-workflows
           cache-scope: shared-wgsl-quality
       - name: Check tracked WGSL with Naga
         if: ${{ success() && steps.wgsl-cache.outcome == 'success' }}
@@ -117,12 +123,12 @@ jobs:
         run: |
           set -euo pipefail
           cargo "+${{ steps.wgsl-compiler.outputs.channel }}" run --locked \
-            --manifest-path .shared-language-quality/languages/wgsl/Cargo.toml \
+            --manifest-path .ci-workflows/languages/wgsl/Cargo.toml \
             --target-dir "$RUNNER_TEMP/wgsl-quality-target" -- \
             "$GITHUB_WORKSPACE" "$RUNNER_TEMP/shared-quality-languages.json"
       - name: Finalize managed sccache for WGSL
         if: always()
-        uses: ./.shared-language-quality/.github/actions/finalize-sccache
+        uses: ./.ci-workflows/.github/actions/finalize-sccache
       - name: Install Java for PMD
         id: jdk
         if: ${{ success() && steps.detect.outcome == 'success' && inputs.java && steps.detect.outputs.has-java == 'true' }}
@@ -144,7 +150,7 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon \
-            -p .shared-language-quality/languages/java \
+            -p .ci-workflows/languages/java \
             analyzeJava \
             -PsourceRoot="$GITHUB_WORKSPACE" \
             -PsourceManifest="$RUNNER_TEMP/shared-quality-languages.json"
@@ -153,7 +159,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: java-pmd-findings
-          path: .shared-language-quality/languages/java/build/reports/pmd/
+          path: .ci-workflows/languages/java/build/reports/pmd/
           retention-days: 7
           if-no-files-found: ignore
       - name: Report absent Java sources
@@ -161,3 +167,9 @@ jobs:
         shell: bash
         run: |
           echo "No Git-tracked Java sources: Java PMD module skipped." >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare duplication against base revision
+        if: ${{ !cancelled() && inputs.clone-regression && (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'merge_group') }}
+        uses: ./.ci-workflows/.github/actions/clone-regression
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          pr-head-sha: ${{ github.event.pull_request.head.sha || '' }}

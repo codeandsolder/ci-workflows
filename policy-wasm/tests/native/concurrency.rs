@@ -34,7 +34,7 @@ fn normalized(errors: Vec<String>) -> Vec<String> {
 fn frozen_concurrency_corpus() -> Result<(), Box<dyn std::error::Error>> {
     let corpus: Corpus = serde_json::from_str(include_str!("../../fixtures/concurrency.json"))?;
     assert_eq!(corpus.format, 1);
-    assert_eq!(corpus.cases.len(), 56);
+    assert_eq!(corpus.cases.len(), 69);
     for (index, case) in corpus.cases.into_iter().enumerate() {
         let fixture = Fixture::create()?;
         let paths = case

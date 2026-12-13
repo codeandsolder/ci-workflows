@@ -9,7 +9,7 @@ permissions:
 jobs:
   renovate-config:
     name: Validate Renovate configuration
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-26.04' }}
     timeout-minutes: 12
     steps:
       - name: Checkout caller repository
@@ -30,4 +30,4 @@ jobs:
               configs+=("$preset")
             fi
           done
-          npx --yes --package=renovate@45.30.6 renovate-config-validator "${configs[@]}"
+          npx --yes --package=renovate@45.30.7 renovate-config-validator "${configs[@]}"

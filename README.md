@@ -59,6 +59,12 @@ on a no-source skip.
 
 ## Conditional shell, JavaScript, WGSL and Actions quality
 
+For workflows using both source quality and duplicate-code regression, set
+`clone-regression: true` on the source-quality reusable workflow. This runs the
+same base-relative scanner, report and artifact contract in the existing source
+runner, including local CI, without a second runner allocation. Remove the
+separate clone job and update any terminal gate's expected prerequisite set.
+
 The source-only reusable workflow (.github/workflows/source-quality.yml) now discovers tracked source and conditionally runs Java PMD, ShellCheck, shfmt syntax checking, a default-on JavaScript/TypeScript prohibition (Oxlint for explicit exceptions) and headless Naga WGSL validation, all in one Linux runner. Rust-first repositories already using strict Ruff/ty must not duplicate that check; Python-first repositories can opt in to the same pinned action. Shell formatting is opt-in until consumer formatting debt is resolved. The existing reusable workflow-concurrency policy also runs pinned actionlint in its own existing runner. The language modules README has the consumer invocation contract, source-composition rules and version pins.
 
 ### No JavaScript or TypeScript by default
@@ -224,7 +230,10 @@ full tests without affected-test or profiling instrumentation. Each scope
 compiles its exact Cargo selection once, executes ordinary tests in
 parallel with Nextest, and optionally runs an explicit ignored-test
 filter against the same binary metadata. Doctests are a separate Cargo
-scope because Nextest cannot execute them.
+scope because Nextest cannot execute them. In a routine, native, full-phase
+job, instrumented `test-suites` and uninstrumented `plain-test-suites` may
+coexist. Keep their test selections disjoint; coverage reports describe only
+the instrumented scopes. Sharded jobs do not admit plain scopes.
 
 ~~~yaml
 with:
@@ -240,20 +249,34 @@ targets. Native jobs sharing the target remain serialized, and publication
 requires successful evidence for every planned job. Each job and native
 test stage emits elapsed-time measurements.
 
-## Enforced PR workflow supersession policy
+## Enforced PR and branch workflow supersession policy
 
 GitHub does **not** inherit workflow-level concurrency from a reusable workflow.
-Every workflow with actionable pull-request triggers must declare its own
-workflow-level group, scoped to the PR and ideally to the workflow/event type.
+Every workflow with actionable pull-request or branch-push triggers must declare
+its own workflow-level group, scoped to the PR or stable branch ref, and
+cancel superseded revisions.
 This configuration is **verified centrally** rather than reimplemented as
 repository-specific tests: the canonical checker and its composite Action live
 in [.github/actions/workflow-concurrency-policy](.github/actions/workflow-concurrency-policy/).
 It checks *every* YAML workflow in the caller repository, including
 non-Rust tasks, and rejects missing/disabled cancellation, PR-key collisions,
 invalid PR-target group identity and unsafe mixed-event groups. Pure
-PR-close cleanup, workflow_call-only, release-only and non-PR workflows
-do not require PR supersession. Test fixtures and the provider's own hosted
-check are the frozen, independently derived 56-case WASI fixtures in
+PR-close cleanup, workflow_call-only, tags-only release workflows and other
+non-PR/non-branch-push workflows do not require revision supersession. An
+explicit root comment immediately above concurrency can preserve branch
+publication runs when each revision has independent, non-supersedable effects:
+
+```yaml
+# ci-workflow-supersession: preserve-push; each revision publishes a distinct immutable release artifact
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```
+
+This exception does not waive PR cancellation. Prefer separating routine
+validation from non-supersedable publication. Use a separate concurrency
+group for explicitly requested historical qualification. Test fixtures and the provider's own hosted
+check are the frozen, independently derived 69-case WASI fixtures in
 [policy-wasm/boundary.test.sh](policy-wasm/boundary.test.sh) and
 [policy-wasm/fixtures/concurrency.json](policy-wasm/fixtures/concurrency.json),
 with a standalone gate at .github/workflows/provider-ci.yml.
@@ -280,12 +303,10 @@ groups; never use global cancellation for independent PR builds.
 The rust-skills2 strict CI calls the same pinned action during its regular
 validation, so projects already consuming the shared strict gate acquire
 enforcement without a separate per-repository check. Non-Rust projects can call
-the provider's reusable validation workflow. Its `runner: auto` default
-uses the registered `local-ci` runner for private callers and hosted Ubuntu
-for public callers. Static-only private repositories without registered
-`local-ci` runners may explicitly request a GitHub-hosted runner with
-`runner: '"ubuntu-24.04"'` and do not need host/runner provisioning merely
-to lint workflow YAML. This is enforcement of native GitHub Actions
+the provider's reusable validation workflow. Private callers always use
+registered `local-ci` runners, including source-only and metadata checks.
+Public callers may select their GitHub-hosted runner. Missing private
+runner enrollment must be fixed through the canonical runner provisioning. This is enforcement of native GitHub Actions
 cancellation, not a custom polling daemon.
 
 The concurrency checker executes the provider's digest-verified Rust/WASI
@@ -298,13 +319,17 @@ because GitHub requires concurrency at the *caller* workflow level):
 ~~~yaml
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 ~~~
 
 ## Required merge-gate contract (pilot)
 
 For first-party workflows with conditional job graphs, use one terminal gate
-per workflow instead of requiring each conditional job independently. The
+per workflow instead of requiring each conditional job independently.
+Use `if: ${{ !cancelled() }}` on both the caller gate and reusable job:
+this evaluates failed/skipped dependencies but prevents a cancelled run from
+queuing another runner allocation. Never use job-level `always()` for a
+terminal gate. The
 shared reusable workflow compares the caller's native dependency results to
 an exact declared expectation for every direct prerequisite. Missing jobs,
 unexpected jobs, failures, cancellation, malformed evidence and unexpected
@@ -315,7 +340,7 @@ needed; the dependency results belong to the same Actions execution.
 ~~~yaml
   merge-gate:
     name: CI merge gate
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [scope, strict-rust, tests]
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@PINNED_PROVIDER_SHA
     with:

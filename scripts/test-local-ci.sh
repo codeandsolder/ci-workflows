@@ -49,6 +49,14 @@ cat >"$repo/tools/nested/src/lib.rs" <<'RS'
 pub const fn doubled(x: u32) -> u32 {
     x.wrapping_mul(2)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn instrumented_nested_scope_runs() {
+        assert_eq!(super::doubled(21), 42);
+    }
+}
 RS
 # Exercise the exact same Naga source validator as hosted source-quality.
 cat >"$repo/src/fixture.wgsl" <<'WGSL'
@@ -71,7 +79,7 @@ on:
   merge_group:
 concurrency:
   group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -81,6 +89,7 @@ jobs:
       strict-suites: '[{"name":"root"},{"name":"root-lib","cargo":["--locked","--lib"]},{"name":"nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
       reference-input-cache-glob: README.md
       prepare-command: cat >/dev/null; exit 0
+      test-suites: '[{"name":"instrumented-nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
       plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"ignored-filter":"test(=tests::native_reference)"}]'
       command: cargo doc --locked --no-deps
   rust-second:
@@ -92,7 +101,7 @@ jobs:
       command: test "\$SCCACHE_BIN" = "\$RUSTC_WRAPPER"; echo second-native-job-executed
       changed-commands: '[{"name":"scope","paths":["README.md"],"command":"echo scoped-native-job-executed"}]'
   gate:
-    if: \${{ always() }}
+    if: \${{ !cancelled() }}
     needs: [rust, rust-second]
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@$revision
     with:
@@ -100,6 +109,8 @@ jobs:
       expected-results: '[["rust","success"],["rust-second","success"]]'
   quality:
     uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@$revision
+    with:
+      clone-regression: true
   quarantine:
     runs-on: ubuntu-24.04
     steps:
@@ -116,10 +127,24 @@ git -C "$repo" add .
 git -C "$repo" commit -qm candidate
 (
     cd "$repo"
+    # Exact same invocation and contract resolution, without execution or
+    # a receipt which could be mistaken for successful compilation.
+    bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/preflight.json" --preflight source-quality quarantine rust-sccache merge-gate >"$tmp/preflight.log" 2>&1 || { cat "$tmp/preflight.log"; exit 1; }
+    [[ $(<"$tmp/preflight.log") == *'Local CI invocation preflight passed.'* ]]
+    [[ $(<"$tmp/preflight.log") != *'"verified":true'* ]]
+    [[ $(<"$tmp/preflight.log") != *'second-native-job-executed'* ]]
+    [[ ! -e "$tmp/preflight.json" && ! -e "$CARGO_TARGET_DIR/debug" ]]
+    if RUSTUP_TOOLCHAIN=nightly-2000-01-01 bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --preflight rust-sccache >"$tmp/wrong-compiler.log" 2>&1; then
+        echo 'wrong compiler accepted' >&2
+        exit 1
+    fi
+    [[ $(<"$tmp/wrong-compiler.log") == *'local compiler disagrees with exact candidate pin'* ]]
     bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/context.json" source-quality quarantine rust-sccache merge-gate >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::native_reference'* ]]
+    [[ $(<"$tmp/pass.log") == *'instrumented_nested_scope_runs'* ]]
+    [[ $(<"$tmp/preflight.log") != *'instrumented_nested_scope_runs'* ]]
     [[ $(<"$tmp/pass.log") == *'Timing: native test compile '* ]]
     [[ $(<"$tmp/pass.log") == *'Timing: native test ordinary '* ]]
     [[ $(<"$tmp/pass.log") == *'Timing: native test ignored '* ]]
@@ -127,8 +152,10 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'second-native-job-executed'* ]]
     [[ $(<"$tmp/pass.log") == *'scoped-native-job-executed'* ]]
     [[ $(<"$tmp/pass.log") == *'Merge gate: all 2 dependency results match'* ]]
+    [[ $(<"$tmp/pass.log") == *'clone-regression: '* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: root-lib'* ]]
     [[ $(<"$tmp/pass.log") == *'Strict Rust compile: nested'* ]]
+    # shellcheck disable=SC2016 # literal Markdown backticks
     [[ $(<"$tmp/pass.log") == *'Workspace: `tools/nested`'* ]]
     jq -e --arg head "$(git rev-parse HEAD)" --arg base "$base" --arg compiler "$RUSTUP_TOOLCHAIN" --arg target "$CARGO_TARGET_DIR" '
         .head==$head and .base==$base and .branch=="main" and .compiler==$compiler and
@@ -150,6 +177,9 @@ name: Path-scoped native operation
 on:
   push:
     branches: [main]
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
@@ -170,6 +200,9 @@ name: Conflicting native context
 on:
   push:
     branches: [main]
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   first:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
@@ -190,6 +223,12 @@ YAML
     fi
     [[ $(<"$tmp/conflict.log") == *'conflicting routine native build contexts'* ]]
     test ! -e "$tmp/conflict.json"
+    if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/conflict-preflight.json" --preflight rust-sccache >"$tmp/conflict-preflight.log" 2>&1; then
+        echo 'conflicting native contexts accepted by preflight' >&2
+        exit 1
+    fi
+    [[ $(<"$tmp/conflict-preflight.log") == *'conflicting routine native build contexts'* ]]
+    test ! -e "$tmp/conflict-preflight.json"
     printf 'dirty\n' >>README.md
     if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider >"$tmp/dirty.log" 2>&1; then
         echo 'dirty checkout was accepted' >&2
@@ -205,6 +244,9 @@ name: Dirty native job
 on:
   push:
     branches: [main]
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   rust:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
