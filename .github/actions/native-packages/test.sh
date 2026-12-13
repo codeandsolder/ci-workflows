@@ -19,11 +19,32 @@ cat > "$root/bin/sccache-runtime" <<'MOCK'
 printf 'runtime %s\n' "$*" >> "$TEST_LOG"
 [[ $2 != *missing* ]] || exit 69
 MOCK
+cat > "$root/bin/dpkg-query" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    *'Status-Status'*)
+        case " ${TEST_INSTALLED_PACKAGES:-} " in
+            *" ${!#} "*) printf installed ;;
+            *) exit 1 ;;
+        esac
+        ;;
+    *'Version'*) printf '47-1' ;;
+    *) exit 1 ;;
+esac
+MOCK
 chmod +x "$root/bin/"*
 printf 'poppler-utils\n  ripgrep # guard\n\npoppler-utils\n' > "$root/manifest/.sccache-runtime-packages"
 : > "$TEST_LOG"
 bash .github/actions/native-packages/prepare.sh hosted "$root/manifest/.sccache-runtime-packages" ''
 diff -u <(printf 'sudo apt-get update\nsudo apt-get install -y --no-install-recommends -- poppler-utils ripgrep\n') "$TEST_LOG"
+: > "$TEST_LOG"
+TEST_INSTALLED_PACKAGES='poppler-utils ripgrep host-tool' bash .github/actions/native-packages/prepare.sh hosted "$root/manifest/.sccache-runtime-packages" 'host-tool'
+[[ ! -s $TEST_LOG ]]
+TEST_INSTALLED_PACKAGES='poppler-utils host-tool' bash .github/actions/native-packages/prepare.sh hosted "$root/manifest/.sccache-runtime-packages" 'host-tool other-tool'
+diff -u <(printf 'sudo apt-get update\nsudo apt-get install -y --no-install-recommends -- ripgrep\nsudo apt-get install -y -- other-tool\n') "$TEST_LOG"
+: > "$TEST_LOG"
+TEST_INSTALLED_PACKAGES='host-tool' bash .github/actions/native-packages/prepare.sh hosted '' 'host-tool=1.2'
+diff -u <(printf 'sudo apt-get update\nsudo apt-get install -y -- host-tool=1.2\n') "$TEST_LOG"
 : > "$TEST_LOG"
 bash .github/actions/native-packages/prepare.sh managed "$root/manifest/.sccache-runtime-packages" ''
 diff -u <(printf 'runtime --project-dir %s --offline -- true\n' "$root/manifest") "$TEST_LOG"
@@ -81,10 +102,6 @@ MOCK
 cat > "$root/bin/dpkg-deb" <<'MOCK'
 #!/usr/bin/env bash
 case "$3" in Package) echo oracle;; Version) echo 47-1;; *) exit 1;; esac
-MOCK
-cat > "$root/bin/dpkg-query" <<'MOCK'
-#!/usr/bin/env bash
-printf '47-1'
 MOCK
 chmod +x "$root/bin/"{curl,dpkg-deb,dpkg-query}
 printf 'oracle sha256:%s https://example.com/oracle.deb\nripgrep\n' "$digest" > "$root/pinned/.sccache-runtime-packages"

@@ -21,4 +21,11 @@ printf 'title = "Example"\n' > example.toml
 printf 'teh example\n' > README.md
 reject false true ''
 reject false false 'exit 1'
+# A static command must not hide Rust compilation inside a local script.
+printf '#!/usr/bin/env bash\ncargo build --locked\n' > compile.sh
+git add compile.sh
+reject false false 'bash compile.sh'
+reject false false 'cargo check --locked'
+reject false false 'bash missing-script.sh'
+run false false 'cargo fmt --version'
 echo 'Static quality: formatting, spelling and caller validation passed.'

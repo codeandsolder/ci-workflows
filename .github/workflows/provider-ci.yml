@@ -86,7 +86,7 @@ jobs:
           caller="$(mktemp -d "$RUNNER_TEMP/nested-caller.XXXXXX")"
           printf '[package]\nname = "caller"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\nmembers = ["tools/*"]\n' > "$caller/Cargo.toml"
           mkdir -p "$caller/.shared-language-quality/languages"
-          cp -a languages/wgsl "$caller/.shared-language-quality/languages/wgsl"
+          cp -a languages/tools/wgsl "$caller/.shared-language-quality/languages/wgsl"
           cargo metadata --locked --no-deps --format-version 1 \
             --manifest-path "$caller/.shared-language-quality/languages/wgsl/Cargo.toml" \
             > "$RUNNER_TEMP/nested-wgsl-metadata.json"
@@ -203,6 +203,7 @@ jobs:
           bash scripts/test-suite-drivers.sh
           bash scripts/test-cargo-package-scope.sh
           bash scripts/test-static-quality.sh
+          bash scripts/test-cache-stage.sh
           bash scripts/test-local-ci-schedule.sh
           bash scripts/test-native-command-action.sh
           bash scripts/test-local-ci.sh
@@ -449,9 +450,10 @@ jobs:
 
   candidate-source-quality:
     if: ${{ needs.selection.outputs.source-quality-smoke == 'true' }}
-    needs: selection
+    needs: [selection, tool-bundle]
     uses: ./.github/workflows/source-quality.yml
     with:
+      candidate-tool-bundle-digest: ${{ needs.tool-bundle.outputs.digest }}
       clone-regression: true
       shell-format: false
       python-quality: false
@@ -604,6 +606,7 @@ jobs:
     outputs:
       identity: ${{ steps.recipe.outputs.identity }}
       needed: ${{ steps.recipe.outputs.needed }}
+      digest: ${{ steps.bundle.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -642,10 +645,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: languages/tools/install.sh actionlint "$RUNNER_TEMP/verified-tools" --published
       - name: Assemble and verify release payload
+        id: bundle
         if: steps.recipe.outputs.needed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: languages/tools/package.sh "$RUNNER_TEMP/ci-tools-linux-x86_64.tar.gz"
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/ci-tools-linux-x86_64.tar.gz"
+          bash languages/tools/package.sh "$bundle"
+          printf 'digest=%s\n' "$(sha256sum "$bundle" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.recipe.outputs.needed == 'true'
         with:

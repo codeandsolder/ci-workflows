@@ -24,7 +24,7 @@ struct Dependency {
     path: Option<PathBuf>,
 }
 
-pub(super) fn run(root: &Path, args: &[String]) -> Result<()> {
+pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let [package, base, head] = args else {
         return Err("usage: cargo-package-scope PACKAGE BASE HEAD".into());
     };

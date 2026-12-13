@@ -154,7 +154,7 @@ fn main() -> ExitCode {
         let manifest: Manifest =
             serde_json::from_str(&content).map_err(|error| error.to_string())?;
         let count = validate(Path::new(&root), &manifest)?;
-        println!("Validated {count} WGSL shader module(s) with Naga 30.0.2");
+        println!("Validated {count} WGSL shader module(s) with Naga");
         Ok::<(), String>(())
     })();
     if let Err(error) = result {

@@ -38,7 +38,7 @@ run() { bash "$provider/policy-wasm/host.sh" strict-suites "$1" "$gate" "$2"; }
 reject() {
     if "$@"; then printf 'Unexpected success: %s\n' "$*" >&2; exit 1; fi
 }
-spec='[{"name":"a","directory":"member"},{"name":"b","directory":"alias","cargo":["--locked","--lib"],"allow-test-panics":true},{"name":"independent","directory":"independent","dependency-quality":false}]'
+spec='[{"name":"a","directory":"member"},{"name":"b","directory":"alias","cargo":["--locked","--lib"],"profile":"ci","allow-test-panics":true},{"name":"independent","directory":"independent","dependency-quality":false}]'
 run prepare "$spec"
 [[ ! -e $TEST_LOG ]]
 reject run prepare '[{"name":"escape","directory":"escape"}]'
@@ -48,12 +48,12 @@ run dependency-directories "$spec"
 run preflight "$spec"
 plan=$(sed -n 's/^plan-dir=//p' "$GITHUB_OUTPUT")
 [[ -d $plan ]]
-expected=$'format|.|--locked --workspace --all-targets|false\nformat|independent|--locked --workspace --all-targets|false\npreflight|member|--locked --workspace --all-targets|false\npreflight|member|--locked --lib|true\npreflight|independent|--locked --workspace --all-targets|false'
+expected=$'format|.|--locked --workspace --all-targets|false\nformat|independent|--locked --workspace --all-targets|false\npreflight|member|--locked --workspace --all-targets|false\npreflight|member|--locked --lib --profile ci|true\npreflight|independent|--locked --workspace --all-targets|false'
 [[ $(cat "$TEST_LOG") == "$expected" ]]
 : > "$TEST_LOG"
 STRICT_PLAN_DIR="$plan" FAIL_PHASE=compile reject run compile "$spec"
 [[ ! -e $plan ]]
-[[ $(cat "$TEST_LOG") == $'compile|member|--locked --workspace --all-targets|false\ncompile|member|--locked --lib|true\ncompile|independent|--locked --workspace --all-targets|false' ]]
+[[ $(cat "$TEST_LOG") == $'compile|member|--locked --workspace --all-targets|false\ncompile|member|--locked --lib --profile ci|true\ncompile|independent|--locked --workspace --all-targets|false' ]]
 : > "$TEST_LOG"
 FAIL_PHASE=preflight reject run preflight "$spec"
 [[ $(cat "$TEST_LOG") == $'format|.|--locked --workspace --all-targets|false\nformat|independent|--locked --workspace --all-targets|false\npreflight|member|--locked --workspace --all-targets|false' ]]

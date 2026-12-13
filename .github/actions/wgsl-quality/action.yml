@@ -1,0 +1,47 @@
+name: Prebuilt WGSL validation
+description: Validate tracked shader compositions using the exact provider tool bundle
+inputs:
+  manifest:
+    required: true
+    description: Exact tracked shader inventory
+  candidate-digest:
+    required: false
+    default: ""
+    description: Exact same-run provider tool archive digest, only during provider qualification
+runs:
+  using: composite
+  steps:
+    - name: Verify provider-candidate context
+      if: inputs.candidate-digest != ''
+      shell: bash
+      env:
+        CANDIDATE_DIGEST: ${{ inputs.candidate-digest }}
+      run: |
+        set -euo pipefail
+        [[ "$GITHUB_REPOSITORY" == codeandsolder/ci-workflows && "$CANDIDATE_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      if: inputs.candidate-digest != ''
+      with:
+        name: provider-tool-bundle
+        path: ${{ runner.temp }}/candidate-wgsl-tool-bundle
+    - name: Install verified shader validator
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CANDIDATE_DIGEST: ${{ inputs.candidate-digest }}
+      run: |
+        set -euo pipefail
+        recipe="$GITHUB_ACTION_PATH/../../../languages/tools"
+        destination="$RUNNER_TEMP/wgsl-tool"
+        if [[ -n "$CANDIDATE_DIGEST" ]]; then
+          identity=$(bash "$recipe/identity.sh")
+          bash "$recipe/extract.sh" "$RUNNER_TEMP/candidate-wgsl-tool-bundle/ci-tools-linux-x86_64.tar.gz" "$CANDIDATE_DIGEST" "$identity" "$destination" wgsl-quality
+        else
+          bash "$recipe/install.sh" wgsl-quality "$destination" --published
+        fi
+    - name: Validate tracked WGSL with Naga
+      shell: bash
+      env:
+        SOURCE_MANIFEST: ${{ inputs.manifest }}
+      run: |
+        "$RUNNER_TEMP/wgsl-tool/wgsl-quality" "$GITHUB_WORKSPACE" "$SOURCE_MANIFEST"

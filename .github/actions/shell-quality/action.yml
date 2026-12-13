@@ -11,27 +11,22 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install pinned ShellCheck
+    - name: Install pinned shell tools
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-      run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" shellcheck "$RUNNER_TEMP/shellcheck"
+      run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install-set.sh" "$RUNNER_TEMP/shell-tools" --auto shellcheck shfmt
     - name: Check Bash and POSIX shell issues
       shell: bash
-      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" run-quality shellcheck "${{ inputs.manifest }}" "$RUNNER_TEMP/shellcheck/shellcheck"
-    - name: Install pinned shfmt
-      shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: bash "$GITHUB_ACTION_PATH/../../../languages/tools/install.sh" shfmt "$RUNNER_TEMP/shfmt"
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" run-quality shellcheck "${{ inputs.manifest }}" "$RUNNER_TEMP/shell-tools/shellcheck"
     - name: Parse all shell dialects and optionally enforce formatting
       shell: bash
       run: |
         set -euo pipefail
         if [[ "${{ inputs.shell-format }}" == true ]]; then
           bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" run-quality shfmt \
-            "${{ inputs.manifest }}" "$RUNNER_TEMP/shfmt/shfmt" --format
+            "${{ inputs.manifest }}" "$RUNNER_TEMP/shell-tools/shfmt" --format
         else
           bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" run-quality shfmt \
-            "${{ inputs.manifest }}" "$RUNNER_TEMP/shfmt/shfmt"
+            "${{ inputs.manifest }}" "$RUNNER_TEMP/shell-tools/shfmt"
         fi

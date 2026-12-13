@@ -1,0 +1,25 @@
+name: Shared static checks
+description: Run formatting, spelling and verified noncompiling project checks
+inputs:
+  toml-format:
+    required: true
+    description: Check TOML formatting
+  spelling:
+    required: true
+    description: Check spelling
+  command:
+    required: false
+    default: ""
+    description: Additional noncompiling validation
+runs:
+  using: composite
+  steps:
+    - name: Run source-only validation
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TOML_FORMAT: ${{ inputs.toml-format }}
+        SPELLING: ${{ inputs.spelling }}
+        STATIC_COMMAND: ${{ inputs.command }}
+      run: |
+        bash "$GITHUB_ACTION_PATH/../../../scripts/static-quality.sh" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ci-static" "$TOML_FORMAT" "$SPELLING" "$STATIC_COMMAND"

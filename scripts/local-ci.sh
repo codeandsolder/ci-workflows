@@ -227,6 +227,10 @@ source_job() {
         spelling=$(input spelling)
         static_command=$(input command)
     fi
+    if jq -e '.inputs | has("candidate-tool-bundle-digest")' <<<"$contract" >/dev/null; then
+        quality_inputs+=(candidate-tool-bundle-digest)
+        require_input candidate-tool-bundle-digest ""
+    fi
     only_inputs "${quality_inputs[@]}"
     if [[ "$preflight" == true ]]; then return; fi
     if [[ "$toml_format" == true || "$spelling" == true || -n "$static_command" ]]; then
@@ -257,11 +261,16 @@ source_job() {
         RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI=false bash "$gate/scripts/strict_python.sh"
     fi
     if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then
-        : "${RUSTC_WRAPPER:?managed sccache required}"
-        [[ -f "$shared/policy-wasm/toolchain.sh" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
-        channel=$(bash "$shared/policy-wasm/toolchain.sh" "$shared/policy-wasm/module.json" resolve routine "" "$root" "$shared")
-        rustc "+$channel" --version
-        cargo "+$channel" run --locked --manifest-path "$shared/languages/wgsl/Cargo.toml" --target-dir "$scratch/wgsl-$ref" -- "$root" "$manifest"
+        if jq -e '.inputs | has("candidate-tool-bundle-digest")' <<<"$contract" >/dev/null; then
+            binary=$(quality_tool wgsl-quality)
+            "$binary" "$root" "$manifest"
+        else
+            : "${RUSTC_WRAPPER:?managed sccache required}"
+            [[ -f "$shared/policy-wasm/toolchain.sh" ]] || fail "pinned source-quality provider lacks the WGSL compiler contract"
+            channel=$(bash "$shared/policy-wasm/toolchain.sh" "$shared/policy-wasm/module.json" resolve routine "" "$root" "$shared")
+            rustc "+$channel" --version
+            cargo "+$channel" run --locked --manifest-path "$shared/languages/wgsl/Cargo.toml" --target-dir "$scratch/wgsl-$ref" -- "$root" "$manifest"
+        fi
     fi
 }
 # Shared strict-suite phases accept an explicit immutable policy checkout.

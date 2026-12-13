@@ -148,7 +148,7 @@ on:
         default: ""
         type: string
       plain-test-suites:
-        description: JSON array of uninstrumented full Nextest scopes with optional ignored-test filter and doctests; compile once
+        description: JSON array of uninstrumented Nextest scopes with named executions and doctests; compile each scope once
         required: false
         default: ""
         type: string
@@ -671,7 +671,7 @@ jobs:
           STRICT_TOOLCHAIN: ${{ steps.compiler.outputs.channel }}
           STRICT_PLAN_DIR: ${{ steps.strict-early.outputs.plan-dir || steps.strict-late.outputs.plan-dir }}
         run: |
-          "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites compile .rust-skills2-gate "$STRICT_SUITES"
+          bash .ci-workflows/scripts/cache-stage.sh strict-lint "$RUNNER_TEMP/ci-host" .ci-workflows/policy-wasm/run.sh .ci-workflows/policy-wasm/module.json strict-suites compile .rust-skills2-gate "$STRICT_SUITES"
 
       - name: Run unified authoritative Rust test suite
         if: inputs.test-suites != '' || inputs.test-phase != 'full'
@@ -712,9 +712,10 @@ jobs:
       - name: Run additional caller validation
         if: steps.package-scope.outputs.run != 'false' && (inputs.command != '')
         shell: bash
+        env:
+          CALLER_COMMAND: ${{ inputs.command }}
         run: |
-          set -euo pipefail
-          ${{ inputs.command }}
+          bash .ci-workflows/scripts/cache-stage.sh caller-validation bash -euo pipefail -c "$CALLER_COMMAND"
 
       - name: Run path-scoped caller validation
         if: inputs.changed-commands != ''

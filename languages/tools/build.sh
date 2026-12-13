@@ -91,6 +91,27 @@ git_tool() {
         install -m 755 "$tmp/install/bin/$tool" "$destination/$tool"
     )
 }
+local_tool() {
+    local tool=$1 directory=$2 binary=$3
+    if [[ $mode == --list ]]; then printf '%s\n' "$tool"; return; fi
+    if ! matches "$tool"; then return; fi
+    found=true
+    if [[ $mode == --info ]]; then
+        printf 'local\t%s\t%s\n' "$directory" "$(bash "$here/source-identity.sh" "$root/$directory")"
+        return
+    fi
+    : "${RUSTC_WRAPPER:?mandatory managed sccache required to build CI tools}"
+    local tmp channel
+    channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$root/rust-toolchain.toml")
+    [[ $channel =~ ^nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+    tmp=$(mktemp -d "$destination/.build.XXXXXXXX")
+    (
+        trap 'rm -rf -- "$tmp"' EXIT
+        cargo "+$channel" build --locked --release --manifest-path "$root/$directory/Cargo.toml" --target-dir "$tmp/target" --bin "$binary" >&2
+        install -m 755 "$tmp/target/release/$binary" "$destination/$tool"
+    )
+}
+local_tool wgsl-quality languages/tools/wgsl shared-ci-wgsl-quality
 release taplo tamasfe/taplo 0.10.0 8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156 'taplo-linux-x86_64.gz' taplo
 release typos crate-ci/typos v1.53.0 e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681 'typos-{tag}-x86_64-unknown-linux-musl.tar.gz' typos
 release rg BurntSushi/ripgrep 16.0.0 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0 'ripgrep-{tag}-x86_64-unknown-linux-musl.tar.gz' rg

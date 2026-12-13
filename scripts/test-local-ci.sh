@@ -97,7 +97,7 @@ jobs:
       reference-input-cache-glob: README.md
       prepare-command: cat >/dev/null; exit 0
       test-suites: '[{"name":"instrumented-nested","directory":"tools/nested","cargo":["--locked","--lib"]}]'
-      plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"ignored-filter":"test(=tests::native_reference)"},{"name":"custom","profile":"ci","cargo":["--locked","--lib","--config","env.CI_PROFILE_TEST=\\\"profile\\\""],"ignored-filter":"test(=tests::custom_profile)","doctests":["--locked"]}]'
+      plain-test-suites: '[{"name":"full","cargo":["--locked","--lib"],"runs":[{"name":"ordinary","mode":"ordinary"},{"name":"ignored","mode":"ignored","filter":"test(=tests::native_reference)"}]},{"name":"custom","profile":"ci","cargo":["--locked","--lib","--config","env.CI_PROFILE_TEST=\\\"profile\\\""],"runs":[{"name":"ordinary","mode":"ordinary"},{"name":"ignored","mode":"ignored","filter":"test(=tests::custom_profile)","launcher":["env"],"test-threads":1}],"doctests":["--locked"]}]'
       command: cargo doc --locked --no-deps
   rust-second:
     uses: codeandsolder/ci-workflows/.github/workflows/rust-sccache.yml@$revision
