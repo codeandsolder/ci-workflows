@@ -104,7 +104,7 @@ jobs:
         if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         with:
           toolchain: ${{ steps.compiler.outputs.channel }}
-          targets: wasm32-wasip1,x86_64-unknown-linux-musl
+          targets: wasm32-wasip1,wasm32-unknown-unknown,x86_64-unknown-linux-musl
           components: clippy,rustfmt
           select: "true"
       - name: Setup mandatory sccache
@@ -122,6 +122,7 @@ jobs:
         run: |
           bash .github/scripts/check-runner-routing.sh
           bash .github/scripts/test-public-cache-key.sh
+          bash .github/actions/configure-rustflags/test.sh
       - name: Test packaged authoritative test driver
         if: ${{ steps.classify.outputs.rust-test-impact-smoke == 'true' }}
         shell: bash
