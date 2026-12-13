@@ -9,3 +9,15 @@ done
 [[ ! $validation =~ strict-plan|run-strict|rust-skills2|clone-regression ]]
 publication=$(sed -n '/^  publish:/,$p' "$here/../../workflows/upstream-tracking.yml")
 [[ $publication == *"needs.validate.result == 'success'"* ]]
+
+# Privileged identity must remain confined to the post-validation publication job.
+workflow=$(cat "$here/../../workflows/upstream-tracking.yml")
+publish_job=$(sed -n '/^  publish:/,/^  release:/p' "$here/../../workflows/upstream-tracking.yml")
+[[ $publish_job == *"environment: upstream-publication"* ]]
+[[ $publish_job == *"contents: read"* && $publish_job != *"contents: write"* ]]
+[[ $publish_job == *"ssh-key: "*'secrets.UPSTREAM_PUBLICATION_KEY'* ]]
+[[ $publish_job == *"ssh-strict: true"* ]]
+[[ $publish_job == *'github.ref == format('*'inputs.target-branch)'* ]]
+[[ $publish_job == *'needs.validate.outputs.head != '* ]]
+[[ $publish_job == *'if [[ -z "$PUBLICATION_KEY" ]]; then'* ]]
+[[ ${workflow//"$publish_job"/} != *"UPSTREAM_PUBLICATION_KEY"* ]]
