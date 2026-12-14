@@ -875,7 +875,9 @@ toolchain). Renovate manages the upstream release/tag and checksum pairs,
 Git-source revisions, and the cross container digest. The provider compiles
 first-party tools using mandatory sccache and verifies each executable.
 Successful main CI publishes an immutable `ci-tools-<recipe SHA256>` release,
-then a versioned provider release and advances `ci-release`. Consumers select
+then a versioned provider release and advances `ci-release` monotonically. A
+validated ancestor may be promoted while newer main commits are still running;
+version tags never move backwards or point to a revision outside main. Consumers select
 the tool bundle from the exact provider checkout, not a mutable "latest" asset
 or a separate tool version list. Use the same published bundle for ripgrep
 (`rg`) and ShellCheck in caller validation; do not rely on the hosted
