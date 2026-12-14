@@ -57,10 +57,10 @@ cryptographic attestation that someone else's claimed tests were executed.
 Pass `--native-context /absolute/new/receipt.json` before mandatory operation
 names to request the exact compiler flags of successful routine native Rust
 jobs. The receipt binds candidate base, head, branch, compiler channel, Rust
-flags, target and intermediate build directory. It is emitted only after the
+flag environment (the rustflags_env object), target and intermediate build directory. It is emitted only after the
 full plan is verified. Conflicting native configurations, absent native jobs,
 inherited encoded Rust flags, and a preexisting receipt path are errors.
-The caller can then run additional focused tests using the same Rust flags
+The caller must replay the receipt’s exact compiler flag environment, rather than flatten target-specific settings into RUSTFLAGS. It can then run additional focused tests
 and retained transaction-owned Cargo directories rather than recompiling
 against a different target CPU. Explicit flags in a focused command still
 take precedence. This does not skip any required or focused tests.

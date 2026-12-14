@@ -6,7 +6,7 @@ inputs:
     required: false
     default: ""
   rustflags:
-    description: Optional RUSTFLAGS override for the public cache key; normally inherited from the job environment.
+    description: Additional caller-supplied cache identity (e.g. cross-container configuration); actual Rust flags are fingerprinted independently.
     required: false
     default: ""
   repository-path:
