@@ -33,6 +33,17 @@ See [portable policy contract](../../policy-wasm/RENOVATE_RECHECK.md).
 
 Run the following one time as the existing authorized operator. The source
 is the merged ci-workflows main branch; the live checkout is under /srv.
+The GitHub CLI must support both `gh api --allow-escape-sequences` (exact
+Actions log bytes) and `gh api --paginate --slurp` (complete candidate
+inventory). Debian's 2.46 package is insufficient. Cold-storage uses the
+immutable upstream 2.106.1 amd64 Debian package (published 2026-12-04):
+
+    gh_2.106.1_linux_amd64.deb
+    SHA256 a59bff59fb9652db1047e4574d0cdfb8be907fbc46921edea60555b3a43abcf8
+
+Download from the official cli/cli v2.106.1 release, verify the digest, and
+install with apt. Preserve the existing /usr/local/bin/gh App wrapper; it
+executes the upgraded /usr/bin/gh.
 
     sudo apt-get install -y unzip
     sudo install -d -o sentinelx -g sentinelx -m 0755 /srv/ci-workflows
@@ -47,6 +58,11 @@ Reinstall the unit and run daemon-reload when upgrading from the former Node
 controller or when changing the service entrypoint.
 The service updates its checkout before every run; a failed pull blocks retry.
 It uses the existing GitHub App helper, not an unscoped PAT.
+The unit keeps `ProtectHome=true` and `ProtectSystem=strict`; the Wasmer CLI
+uses its explicit `WASMER_DIR` under the systemd-managed cache directory, not
+the protected service account home. The maintenance entrypoint probes the
+actual quarantine guest before issuing fleet API requests; a failed probe
+reports an error without preventing the independent bundle controller.
 The privileged ExecStartPre invokes the existing root-owned token-minting oneshot, so the actual fleet scanner can run under NoNewPrivileges=true with a fresh scoped credential.
 
 ## Verification and operations
