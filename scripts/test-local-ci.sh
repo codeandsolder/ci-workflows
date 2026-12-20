@@ -159,10 +159,14 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/pass.log") == *'Workspace: `tools/nested`'* ]]
     jq -e --arg head "$(git rev-parse HEAD)" --arg base "$base" --arg compiler "$RUSTUP_TOOLCHAIN" --arg target "$CARGO_TARGET_DIR" '
         .head==$head and .base==$base and .branch=="main" and .compiler==$compiler and
-        .rustflags=="-C target-cpu=x86-64-v2" and .target_dir==$target and .build_dir==$target
+        .rustflags_env=={"CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS":"-C target-cpu=x86-64-v2"} and .target_dir==$target and .build_dir==$target
     ' "$tmp/context.json"
     # The focused test should reuse the already compiled test executable.
-    RUSTFLAGS="$(jq -er .rustflags "$tmp/context.json")" cargo test --locked --message-format=json --lib >"$tmp/focused.jsonl"
+    (
+        export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$(jq -er '.rustflags_env.CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS' "$tmp/context.json")
+        cargo test --locked --message-format=json --lib >"$tmp/focused.jsonl"
+    )
     jq -se 'any(.[]; .reason=="compiler-artifact" and .profile.test==true and .target.name=="local_ci_fixture" and .fresh==true)' < <(sed -n '/^{"reason":/p' "$tmp/focused.jsonl")
     test ! -e .rust-skills2-gate
     if bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider strict-rust >"$tmp/missing.log" 2>&1; then

@@ -18,6 +18,10 @@ export RUNNER_OS=Linux RUNNER_ARCH=X64 ImageOS=ubuntu24 CACHE_SIZE_MIB=6144
 export GITHUB_WORKFLOW=CI GITHUB_JOB=rust GITHUB_RUN_ID=111 GITHUB_RUN_ATTEMPT=1
 export CACHE_SCOPE=build CACHE_RUST_TOOLCHAIN=stable CACHE_RUSTFLAGS='-D warnings'
 export FAKE_RUSTC=compiler-a RUSTC=rustc
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS CARGO_BUILD_TARGET
+while IFS= read -r name; do
+    case "$name" in CARGO_TARGET_*_RUSTFLAGS) unset "$name";; esac
+done < <(compgen -e)
 key() {
     : > "$GITHUB_OUTPUT"
     : > "$GITHUB_ENV"
@@ -31,6 +35,33 @@ restore=$(field restore-prefix <<< "$a")
 workload=$(field workload-prefix <<< "$a")
 graph=$(field graph-prefix <<< "$a")
 base=$(field key <<< "$a")
+# Every flag source affects the archive identity, independently of the
+# explicit caller-provided identity. Empty globals override Cargo config too.
+for name in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS CARGO_BUILD_TARGET CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS; do
+    export "$name=-C target-feature=+simd128"
+    [[ $(key | field restore-prefix) != "$restore" ]]
+    unset "$name"
+    [[ $a == "$(key)" ]]
+done
+export RUSTFLAGS=''
+[[ $(key | field restore-prefix) != "$restore" ]]
+unset RUSTFLAGS
+export CARGO_ENCODED_RUSTFLAGS=$'-C\x1ftarget-cpu=x86-64-v2'
+encoded=$(key | field restore-prefix)
+CARGO_ENCODED_RUSTFLAGS='-C target-cpu=x86-64-v2'
+[[ $(key | field restore-prefix) != "$encoded" ]]
+unset CARGO_ENCODED_RUSTFLAGS
+[[ $a == "$(key)" ]]
+# Unchanged global-only configuration retains its existing archive identity.
+(
+    unset CACHE_RUSTFLAGS
+    export RUSTFLAGS='-C target-cpu=x86-64-v2'
+    digest=$(sha256sum "$SCCACHE_PATH" | cut -d' ' -f1)
+    expected=$(printf '%s\0' "$RUNNER_OS" "$RUNNER_ARCH" "$ImageOS" \
+        "$CACHE_RUST_TOOLCHAIN" "$FAKE_RUSTC" "$RUSTFLAGS" \
+        'sccache fixture' "$digest" "$CACHE_SIZE_MIB" | git hash-object --stdin)
+    [[ $(key | field restore-prefix) == "rust-sccache-v3-$expected-" ]]
+)
 printf '# changed executable bytes\n' >> "$SCCACHE_PATH"
 [[ $(key | field restore-prefix) != "$restore" ]]
 printf '#!/bin/sh\necho sccache fixture\n' > "$SCCACHE_PATH"
