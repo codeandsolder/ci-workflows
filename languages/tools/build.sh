@@ -89,7 +89,7 @@ git_tool() {
 release rg BurntSushi/ripgrep 16.0.0 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0 'ripgrep-{tag}-x86_64-unknown-linux-musl.tar.gz' rg
 release shellcheck koalaman/shellcheck v0.12.0 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 'shellcheck-{tag}.linux.x86_64.tar.xz' shellcheck
 release shfmt mvdan/sh v3.15.0 f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41 'shfmt_{tag}_linux_amd64' shfmt
-release oxlint oxc-project/oxc oxlint_v1.98.0 d2164b6549c2caf308ea755ca5aeab486fe7a0132e1bdc7f29d5f9423d1c559f 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint:oxlint-x86_64-unknown-linux-gnu
+release oxlint oxc-project/oxc oxlint_v1.99.0 32fd71a9a1e134f194f773cb6fd7c606325aa949d99348a81c152ce0673c057b 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint:oxlint-x86_64-unknown-linux-gnu
 release actionlint rhysd/actionlint v1.7.12 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 'actionlint_{version}_linux_amd64.tar.gz' actionlint
 release cross cross-rs/cross v0.2.5 a486cefa6cb486971b97be321ea9dfc2e90c1979550295314a368f53fab6d588 'cross-x86_64-unknown-linux-musl.tar.gz' cross cross-util
 release cargo-nextest nextest-rs/nextest cargo-nextest-0.9.154 4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31 '{tag}-x86_64-unknown-linux-gnu.tar.gz' cargo-nextest
