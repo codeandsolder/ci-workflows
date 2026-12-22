@@ -3,12 +3,7 @@ set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir "$root/bin" "$root/manifest" "$root/missing" "$root/pinned"
-# An optional existing managed project exercises the deployed helper and
-# offline runtime before any mocked commands are placed on PATH.
-if [[ -n ${MANAGED_NATIVE_PACKAGES_TEST_PROJECT:-} ]]; then
-    prepare=$(realpath .github/actions/native-packages/prepare.sh)
-    (cd -- "$MANAGED_NATIVE_PACKAGES_TEST_PROJECT"; test -f .sccache-runtime-packages; bash "$prepare" managed .sccache-runtime-packages '')
-fi
+# The deployed-helper integration is separate: test-managed.sh PROJECT.
 export TEST_LOG=$root/calls
 export PATH="$root/bin:$PATH"
 cat > "$root/bin/sudo" <<'MOCK'
