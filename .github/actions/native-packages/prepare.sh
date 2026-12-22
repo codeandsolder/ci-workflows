@@ -36,8 +36,15 @@ if [[ -n $manifest && ( -e $manifest || -L $manifest ) ]]; then
         # Use the same entrypoint as Cargo. It handles image selection,
         # automatic fleet provisioning and mount validation without exposing
         # catalog/broker internals to the workflow provider.
-        project=$(dirname -- "$(realpath -m -- "$manifest")")
-        [[ $(realpath -m -- "$manifest") == "$(sccache-runtime-profile manifest "$project")" ]] || fail "Not the project's canonical runtime manifest: $manifest"
+        resolved=$(realpath -m -- "$manifest")
+        project=$(dirname -- "$resolved")
+        # Match the installed runtime: roots returns NUL-delimited working
+        # and project roots. Only the latter owns the package declaration.
+        scratch=$(mktemp -d)
+        sccache-runtime-profile roots /usr/local/bin/sccache "$(pwd -P)" "$project" > "$scratch/roots"
+        mapfile -d '' -t roots < "$scratch/roots"
+        [[ ${#roots[@]} == 2 ]] || fail "Invalid runtime repository roots"
+        [[ $resolved == "${roots[1]}/.sccache-runtime-packages" ]] || fail "Not the project's canonical runtime manifest: $manifest"
         sccache-runtime --project-dir "$project" --offline -- true
     else
         normalized=$(normalize "$manifest")
