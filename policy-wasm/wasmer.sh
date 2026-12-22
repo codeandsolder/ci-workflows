@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Install the immutable upstream Wasmer CLI, not an arbitrary PATH executable.
 set -euo pipefail
+snapshot=false
+case ${1:-} in
+    --snapshot-local) : "${RUNNER_TEMP:?invocation-private snapshot directory required}"; snapshot=true ;;
+    '') ;;
+    *) echo "unknown Wasmer installation mode: $1" >&2; exit 2 ;;
+esac
 version=7.6.0
 binary=wasmer
 raw_digest=
@@ -46,23 +52,31 @@ valid() {
 if ! valid; then
     scratch=$(mktemp -d "$directory/.install.XXXXXXXX")
     trap 'rm -rf -- "$scratch"' EXIT
-    curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 300 \
-        --proto '=https' --proto-redir '=https' --output "$scratch/archive" \
-        "$release_base/$asset"
-    actual_digest=$(hash "$scratch/archive")
-    [[ $actual_digest == "$digest" ]] || { printf 'Wasmer %s checksum mismatch: expected %s, received %s (%s bytes)\n' "$asset" "$digest" "$actual_digest" "$(wc -c < "$scratch/archive")" >&2; exit 2; }
-    case "$asset" in
-        *.tar.gz) tar -xzOf - "bin/$binary" < "$scratch/archive" > "$scratch/$binary" ;;
-        *.gz) gzip -dc "$scratch/archive" > "$scratch/$binary" ;;
-        *) exit 2 ;;
-    esac
+    installed="${HOME:-}/tools/wasmer-$version/bin/$binary"
+    if [[ $snapshot == true && -n ${HOME:-} && -n $raw_digest && -f $installed ]]; then
+        # Never execute the mutable installed path. Verify the copied bytes
+        # against the provider pin before even asking them for their version.
+        cp -- "$installed" "$scratch/$binary"
+    else
+        curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 300 \
+            --proto '=https' --proto-redir '=https' --output "$scratch/archive" \
+            "$release_base/$asset"
+        actual_digest=$(hash "$scratch/archive")
+        [[ $actual_digest == "$digest" ]] || { printf 'Wasmer %s checksum mismatch: expected %s, received %s (%s bytes)\n' "$asset" "$digest" "$actual_digest" "$(wc -c < "$scratch/archive")" >&2; exit 2; }
+        case "$asset" in
+            *.tar.gz) tar -xzOf - "bin/$binary" < "$scratch/archive" > "$scratch/$binary" ;;
+            *.gz) gzip -dc "$scratch/archive" > "$scratch/$binary" ;;
+            *) exit 2 ;;
+        esac
+    fi
+    actual_digest=$(hash "$scratch/$binary")
     if [[ -n $raw_digest ]]; then
-        [[ $(hash "$scratch/$binary") == "$raw_digest" ]] || { echo 'Wasmer binary checksum mismatch' >&2; exit 2; }
+        [[ $actual_digest == "$raw_digest" ]] || { echo 'Wasmer binary checksum mismatch' >&2; exit 2; }
     fi
     chmod 755 "$scratch/$binary"
     actual=$("$scratch/$binary" --version)
-    [[ ${actual%$'\r'} == "wasmer $version" ]]
-    printf '%s %s\n' "$digest" "$(hash "$scratch/$binary")" > "$scratch/verified.sha256"
+    [[ ${actual%$'\r'} == "wasmer $version" ]] || { echo "unexpected Wasmer version: $actual" >&2; exit 2; }
+    printf '%s %s\n' "$digest" "$actual_digest" > "$scratch/verified.sha256"
     mv -f -- "$scratch/$binary" "$directory/bin/$binary"
     mv -f -- "$scratch/verified.sha256" "$directory/verified.sha256"
     valid

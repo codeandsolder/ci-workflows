@@ -32,6 +32,7 @@
     "scripts/test-suite-drivers.sh",
     "scripts/run-plain-test-suite.sh",
     "scripts/test-local-ci-schedule.sh",
+    "scripts/test-local-ci-wasmer.sh",
     "scripts/test-fleet-transport.sh",
     "scripts/rust-release-review*.sh",
     "scripts/test-local-ci.sh",
