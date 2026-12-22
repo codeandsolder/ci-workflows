@@ -3,6 +3,7 @@ set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 mkdir "$root/bin" "$root/manifest" "$root/missing" "$root/pinned"
+# The deployed-helper integration is separate: test-managed.sh PROJECT.
 export TEST_LOG=$root/calls
 export PATH="$root/bin:$PATH"
 cat > "$root/bin/sudo" <<'MOCK'
@@ -11,8 +12,13 @@ printf 'sudo %s\n' "$*" >> "$TEST_LOG"
 MOCK
 cat > "$root/bin/sccache-runtime-profile" <<'MOCK'
 #!/usr/bin/env bash
-[[ $1 == manifest ]]
-printf '%s/.sccache-runtime-packages\n' "$2"
+set -euo pipefail
+[[ $# == 4 && $1 == roots && $2 == /usr/local/bin/sccache && $3 == "$(pwd -P)" ]]
+case "${TEST_ROOTS:-ok}" in
+    fail) exit 69 ;;
+    incomplete) printf '%s\0' "$3" ;;
+    *) printf '%s\0' "$3" "$4" ;;
+esac
 MOCK
 cat > "$root/bin/sccache-runtime" <<'MOCK'
 #!/usr/bin/env bash
@@ -31,6 +37,13 @@ diff -u <(printf 'runtime --project-dir %s --offline -- true\n' "$root/manifest"
 bash .github/actions/native-packages/prepare.sh managed "$root/manifest/.sccache-runtime-packages" 'host-tool'
 diff -u <(printf 'runtime --project-dir %s --offline -- true\nsudo apt-get update\nsudo apt-get install -y -- host-tool\n' "$root/manifest") "$TEST_LOG"
 : > "$TEST_LOG"
+for mode in fail incomplete; do
+    if TEST_ROOTS="$mode" bash .github/actions/native-packages/prepare.sh managed "$root/manifest/.sccache-runtime-packages" ''; then exit 1; fi
+    [[ ! -s $TEST_LOG ]]
+done
+cp -- "$root/manifest/.sccache-runtime-packages" "$root/manifest/other-name"
+if bash .github/actions/native-packages/prepare.sh managed "$root/manifest/other-name" ''; then exit 1; else [[ $? == 65 ]]; fi
+[[ ! -s $TEST_LOG ]]
 printf 'poppler-utils\n' > "$root/missing/.sccache-runtime-packages"
 if bash .github/actions/native-packages/prepare.sh managed "$root/missing/.sccache-runtime-packages" 'host-tool'; then exit 1; else [[ $? == 69 ]]; fi
 diff -u <(printf 'runtime --project-dir %s --offline -- true\n' "$root/missing") "$TEST_LOG"
