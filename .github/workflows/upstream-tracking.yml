@@ -464,15 +464,27 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', inputs.target-branch) && needs.prepare.outputs.changed == 'true' && needs.validate.result == 'success' && needs.validate.outputs.head != '' && ((inputs.rust-toolchain == '' && needs.validate.outputs.rust != 'true') || needs.validate.outputs.eligible == 'true') }}
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-26.04' }}
     timeout-minutes: 10
-    # Tracking forks intentionally permit the validated direct rebase.
+    # Only the reviewed default-branch publication job receives the repository
+    # deploy key. Normal PR merges and the ordinary Actions token obey all rules.
+    environment: upstream-publication
     permissions:
-      contents: write
+      contents: read
     steps:
+      - name: Require dedicated upstream publication identity
+        env:
+          PUBLICATION_KEY: ${{ secrets.UPSTREAM_PUBLICATION_KEY }}
+        run: |
+          if [[ -z "$PUBLICATION_KEY" ]]; then
+            echo "Configure the default-branch upstream-publication environment and deploy key." >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.target-branch }}
           fetch-depth: 0
           fetch-tags: false
+          ssh-key: ${{ secrets.UPSTREAM_PUBLICATION_KEY }}
+          ssh-strict: true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ job.workflow_repository }}

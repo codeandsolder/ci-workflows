@@ -387,7 +387,7 @@ Use the shared `renovate-native-automerge` preset as a final extension after
 the existing shared fleet preset, only after installing the required CI rules.
 It changes the merge transport, not dependency eligibility or release age.
 Do not apply it to repositories whose GitHub plan cannot enforce rulesets,
-or to upstream-tracking forks, which intentionally use direct rebases.
+or to upstream-tracking forks, which use the dedicated publication identity and their existing required-check ruleset described below.
 
 For each repository, review every mandatory PR workflow, including native
 tests, quarantine and strict source validation. Establish an unconditional
@@ -897,13 +897,26 @@ managed GitHub App credentials and the verified shared CI release scanner.
 
 ## Exact-rebase upstream publication
 
-Upstream-tracking forks intentionally have no default-branch protection that
-requires a pull request or prohibits non-fast-forward pushes. Their tracker
-validates the mature candidate before publishing the exact revision with an
-atomic expected-base lease and a fork-history archive. Only the publication
-job has repository contents write permission; preparation, generation and
-candidate validation remain read-only. The ordinary repository-scoped Actions
-token is sufficient. No publication deploy key, environment secret, ruleset
-exception or administrator enrollment is needed. Do not enroll tracking forks
-in native PR merge protection automation. First-party repositories retain
-normal branch protection.
+Upstream-tracking forks retain active default-branch rules requiring the
+reviewed PR status checks, pull requests, linear history and no force pushes.
+Normal merge bots and the repository-scoped Actions token have no bypass.
+The tracker validates the mature candidate before publishing the exact revision
+with an atomic expected-base lease and a fork-history archive.
+
+Configure each tracking repository with a single dedicated write deploy key
+named `upstream-publication`. Put its private key in the
+`UPSTREAM_PUBLICATION_KEY` secret of the `upstream-publication` environment,
+restricted to the exact default branch (branch, not tag). The deploy-key
+bypass actor is repository-wide for deploy keys: do not add other write deploy
+keys to these repositories. The default-branch deletion rule belongs to a
+separate active ruleset with no bypass. No other integration or user bypass
+is needed. The ordinary PR checks remain required even with native automerge.
+
+Only the scheduled/manual publication job on the target branch enters that
+environment after exact-candidate validation. Its Actions token is read-only,
+and checkout authenticates publication with the dedicated SSH key and strict
+host verification. Preparation, generation and candidate validation never
+receive the key. A missing key fails closed. Keep the existing atomic lease,
+fork-history archive and quarantine; a failed check or concurrent base update
+must never be published. First-party repositories retain normal branch
+protection without a deploy-key exception.

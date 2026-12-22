@@ -13,6 +13,14 @@ on:
         required: false
         type: string
         default: ""
+      failure-artifact-path:
+        description: Repository-relative diagnostic artifact paths to upload on failed public CI; empty disables uploads
+        type: string
+        default: ""
+      failure-artifact-name:
+        description: Name of the optional failure diagnostic artifact
+        type: string
+        default: rust-ci-failure
       native-action-manifest:
         description: Explicit reproducible native command declaration, relative to the checkout; empty runs no command action
         required: false
@@ -181,6 +189,38 @@ jobs:
       RUSTFLAGS: ${{ inputs.rustflags }}
 
     steps:
+      - name: Checkout caller repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The Git baseline SHA may be outside a PR's default shallow clone.
+          fetch-depth: ${{ (inputs.test-suites != '' || inputs.test-phase != 'full') && '0' || (inputs.strict-suites != '' && '2' || '1') }}
+          submodules: ${{ inputs.checkout-submodules }}
+
+      - name: Checkout shared CI implementation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-workflows
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/rust-test-impact
+            .github/actions/install-ci-host
+            languages/tools
+            rust-toolchain.toml
+            .github/scripts
+            scripts
+            .github/actions/rust-dependency-quality
+            .github/actions/native-packages
+            .github/actions/workflow-concurrency-policy
+            .github/actions/rust-ci-sccache-policy
+            .github/actions/cargo-release-quarantine
+            policy-wasm
+            .github/actions/setup-sccache
+            .github/actions/finalize-sccache
+            .github/actions/resolve-rust-toolchain
+          sparse-checkout-cone-mode: true
+
       - name: Validate requested CI tier
         shell: bash
         env:
@@ -255,55 +295,19 @@ jobs:
             *) echo "Unknown test-phase: $TEST_PHASE" >&2; exit 2 ;;
           esac
 
-      - name: Checkout caller repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The Git baseline SHA may be outside a PR's default shallow clone.
-          fetch-depth: ${{ (inputs.test-suites != '' || inputs.test-phase != 'full') && '0' || (inputs.strict-suites != '' && '2' || '1') }}
-          submodules: ${{ inputs.checkout-submodules }}
-
-      - name: Checkout shared CI implementation
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .ci-workflows
-          persist-credentials: false
-          sparse-checkout: |
-            .github/actions/rust-test-impact
-            .github/actions/install-ci-host
-            languages/tools
-            rust-toolchain.toml
-            .github/scripts
-            scripts
-            .github/actions/rust-dependency-quality
-            .github/actions/native-packages
-            .github/actions/workflow-concurrency-policy
-            .github/actions/rust-ci-sccache-policy
-            .github/actions/cargo-release-quarantine
-            policy-wasm
-            .github/actions/setup-sccache
-            .github/actions/finalize-sccache
-            .github/actions/resolve-rust-toolchain
-          sparse-checkout-cone-mode: true
-
       - name: Checkout pinned strict Rust policy
         if: inputs.strict-suites != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: codeandsolder/rust-skills2
-          ref: ec981ca3b9a8d582b1e037d0d49d5e59e4162bc3 # ci-policy
+          ref: 76c24e356adda503aea4af491b1ce70ec55afe4a # ci-policy
           path: .rust-skills2-gate
           persist-credentials: false
           sparse-checkout: |
             /.github/actions/
             /scripts/
             /rust-toolchain.toml
-            /policy-wasm/check.mjs
-            /policy-wasm/run.mjs
-            /policy-wasm/module.mjs
-            /policy-wasm/module.json
-            /policy-wasm/module.wasm.gz
+            /policy-wasm/
           sparse-checkout-cone-mode: false
 
       - name: Exclude injected CI checkout from caller Git packaging
@@ -651,6 +655,14 @@ jobs:
       - name: Finalize mandatory sccache
         if: always()
         uses: ./.ci-workflows/.github/actions/finalize-sccache
+
+      - name: Preserve caller failure diagnostics
+        if: failure() && !github.event.repository.private && inputs.failure-artifact-path != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.failure-artifact-name }}
+          path: ${{ inputs.failure-artifact-path }}
+          if-no-files-found: ignore
 
       - name: Save immutable reference inputs from trusted default-branch validation
         if: >-

@@ -584,6 +584,25 @@
         ".github/workflows/ci.yml: job gate: merge gate requires if: ${{ !cancelled() }} so obsolete runs can terminate"
       ],
       "expected_substring": null
+    },
+    {
+      "files": {
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\n    tags: [\"v*\"]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [],
+      "expected_substring": null,
+      "wasi_boundary": true
+    },
+    {
+      "files": {
+        "ci.yml": "name: Check\non:\n  pull_request:\n  push:\n    branches: [main]\n    tags: [\"v*\"]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'tag') }}\njobs:\n  rust:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"
+      },
+      "expected_errors": [
+        ".github/workflows/ci.yml: cancel-in-progress must cancel every PR revision (true or event-name PR-only condition)",
+        ".github/workflows/ci.yml: cancel-in-progress must cancel superseded branch pushes"
+      ],
+      "expected_substring": null,
+      "wasi_boundary": true
     }
   ],
   "source": "Pre-migration independent workflow-concurrency-oracle.py plus test-workflow-concurrency.py",

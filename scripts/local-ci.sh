@@ -354,6 +354,10 @@ rust_job() {
         native_inputs+=(changed-commands)
         changed_commands=$(input changed-commands)
     fi
+    # Artifact publication is hosted-only; local validation keeps its files.
+    if jq -e '.inputs | has("failure-artifact-path")' <<<"$contract" >/dev/null; then
+        native_inputs+=(failure-artifact-path failure-artifact-name)
+    fi
     only_inputs "${native_inputs[@]}"
     require_input validation-tier routine
     require_input cache-execution native
