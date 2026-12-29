@@ -191,7 +191,18 @@ fn suggestion(value: &Value, package: Option<&Value>) -> Result<Value> {
     let metadata = if let Some(package) = package {
         json!({"scope":"package","package":package["name"],"packageVersion":package["version"],"manifest":package["manifest_path"]})
     } else {
-        if value["kind"] != "AdvisoryOverlap" || !value["package"].is_null() {
+        let grouped = matches!(
+            value["kind"].as_str(),
+            Some("ModernAlternative" | "FeatureOptimization" | "StdReplacement" | "Unmaintained")
+        ) && value["consumers"].as_array().is_some_and(|names| {
+            let unique: std::collections::BTreeSet<_> = names
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .collect();
+            unique.len() == names.len() && unique.len() >= 2
+        });
+        if (value["kind"] != "AdvisoryOverlap" && !grouped) || !value["package"].is_null() {
             return Err("Invalid workspace suggestion scope".into());
         }
         json!({"scope":"workspace","package":null,"packageVersion":null,"manifest":null})
@@ -379,6 +390,45 @@ fn anoint_summary(out: &mut String, anoint: &Anoint) -> Result<()> {
                 escaped(text(v, "recommended", "")),
                 escaped(text(v, "reason", ""))
             )?;
+            if let Some(consumers) = v["consumers"].as_array()
+                && consumers.len() > 1
+            {
+                let names: Vec<_> = consumers
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(escaped)
+                    .collect();
+                writeln!(out, "  - Consumers: {}", names.join(", "))?;
+            }
+            if let Some(owners) = v["owners"].as_array() {
+                for edge in owners.iter().take(12) {
+                    writeln!(
+                        out,
+                        "  - Declared by {} → {} ({}, {})",
+                        escaped(text(edge, "owner", "?")),
+                        escaped(text(edge, "dependency", "?")),
+                        escaped(text(edge, "role", "?")),
+                        escaped(text(edge, "target", "all targets"))
+                    )?;
+                    if let Some(features) = edge["feature_forwarding"].as_array()
+                        && !features.is_empty()
+                    {
+                        let names: Vec<_> = features
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(escaped)
+                            .collect();
+                        writeln!(out, "    - Feature forwarding: {}", names.join(", "))?;
+                    }
+                }
+                if owners.len() > 12 {
+                    writeln!(
+                        out,
+                        "  - …and {} more declaring edges in the structured diagnostics",
+                        owners.len() - 12
+                    )?;
+                }
+            }
         }
         if findings.len() > 40 {
             writeln!(
@@ -572,6 +622,34 @@ mod tests {
         let summary = result["summary"].as_str().ok_or("Missing summary")?;
         assert!(summary.contains("**Workspace** [AdvisoryOverlap"));
         assert!(!summary.contains("<img") && !summary.contains("![image]"));
+        Ok(())
+    }
+    #[test]
+    fn grouped_recommendations_keep_owners_and_do_not_weaken_overlap_gate() -> Result<()> {
+        let mut raw = workspace(&[]);
+        raw["packages"].as_array_mut().ok_or("packages")?.push(json!({
+            "name":"other","version":"0.1.0","manifest_path":"other/Cargo.toml","dependency_suggestions":[]
+        }));
+        let mut grouped = suggestion("Unmaintained");
+        grouped["consumers"] = json!(["app", "other"]);
+        grouped["owners"] = json!([{"owner":"helper@1.0.0","dependency":"paste@1.0.0","role":"normal","target":null,"feature_forwarding":["paste/tokens"]}]);
+        raw["workspace_suggestions"] = json!([grouped]);
+        let result = report(&Input {
+            audit: None,
+            unused: None,
+            anoint: Some(scan(&raw, 0, "")),
+        })?;
+        let summary = result["summary"].as_str().ok_or("Missing summary")?;
+        assert!(summary.contains("Consumers: app, other"));
+        assert!(summary.contains("Declared by helper@1\\.0\\.0"));
+        assert!(summary.contains("Feature forwarding: paste/tokens"));
+        let accepted = anoint(Some(&scan(&raw, 0, "")));
+        assert!(!accepted.failed && gate(&accepted).is_none());
+        raw["workspace_suggestions"][0]["kind"] = json!("CapabilityOverlap");
+        assert!(anoint(Some(&scan(&raw, 0, ""))).failed);
+        raw["workspace_suggestions"][0]["kind"] = json!("Unmaintained");
+        raw["workspace_suggestions"][0]["consumers"] = json!(["app", "app"]);
+        assert!(anoint(Some(&scan(&raw, 0, ""))).failed);
         Ok(())
     }
     #[test]
