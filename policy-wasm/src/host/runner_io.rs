@@ -95,3 +95,36 @@ pub fn remove(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+pub fn now_ms() -> Result<i64> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    Ok(i64::try_from(
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis(),
+    )?)
+}
+pub fn iso_time(ms: i64) -> Result<String> {
+    // GNU date is part of the Linux host's coreutils runtime. Render the
+    // exact integral-millisecond deadline, not a floating-point timestamp.
+    let seconds = ms.div_euclid(1000);
+    let millis = ms.rem_euclid(1000);
+    let instant = if ms < 0 && millis != 0 {
+        format!("-{}.{:03}", seconds.unsigned_abs() - 1, 1000 - millis)
+    } else {
+        format!("{seconds}.{millis:03}")
+    };
+    Ok(checked(
+        "UTC timestamp",
+        command(
+            "date",
+            [
+                "-u",
+                "-d",
+                &format!("@{instant}"),
+                "+%Y-%m-%dT%H:%M:%S.%3NZ",
+            ],
+            None,
+        )?,
+    )?
+    .trim()
+    .to_owned())
+}

@@ -3,7 +3,7 @@
 # No workflow decisions in shell: use the pinned provider contracts and their
 # existing native validation entrypoints. Unsupported capabilities fail closed.
 set -euo pipefail
-[[ $# -ge 4 ]] || { echo "usage: $0 BASE_SHA TARGET_BRANCH RUST_SKILLS2_REPO CI_WORKFLOWS_REPO [--native-context OUTPUT] [REQUIRED_KIND...]" >&2; exit 2; }
+[[ $# -ge 4 ]] || { echo "usage: $0 BASE_SHA TARGET_BRANCH RUST_SKILLS2_REPO CI_WORKFLOWS_REPO [--native-context OUTPUT] [--preflight] [REQUIRED_KIND...]" >&2; exit 2; }
 base=$1
 branch=$2
 skills_repo=$(realpath "$3")
@@ -20,6 +20,11 @@ if [[ ${1:-} == --native-context ]]; then
     native_context=$(realpath -m -- "$2")
     [[ ! -e "$native_context" && ! -L "$2" && -d $(dirname -- "$native_context") ]] || { echo "native context output must be new" >&2; exit 2; }
     shift 2
+fi
+preflight=false
+if [[ ${1:-} == --preflight ]]; then
+    preflight=true
+    shift
 fi
 provider=$(cd -- "$(dirname -- "$0")/.." && pwd)
 planner="$provider/policy-wasm/host.sh"
@@ -63,6 +68,11 @@ done
 # the routine Rust job DAG; no additional compilation or Cargo resolution.
 if jq -e 'any(.jobs[]; .kind == "rust-sccache" or .kind == "strict-rust" or .kind == "rust-dependency-gate")' "$scratch/plan.json" >/dev/null; then
     bash "$planner" rust-edition
+fi
+compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
+if [[ -n "$compiler_channel" ]]; then
+    [[ "$compiler_channel" == "${RUSTUP_TOOLCHAIN:-}" ]] || { echo "local compiler disagrees with exact candidate pin" >&2; exit 2; }
+    rustc +"$RUSTUP_TOOLCHAIN" -vV
 fi
 printf '{}\n' >"$scratch/results.json"
 
@@ -172,30 +182,57 @@ strict_job() {
     compiler "$requested"
     require_input checkout-submodules false
     require_input rust-targets ""
-    native_prerequisites "$(input apt-packages)"
-    strict_policy "$strict_ref"
     directory=$(input working-directory)
     args=$(input cargo-args)
     panics=$(input allow-test-panics)
+    if [[ "$preflight" == false ]]; then
+        native_prerequisites "$(input apt-packages)"
+        strict_policy "$strict_ref"
+    elif [[ -n "$(input apt-packages)" ]]; then
+        fail "provision declared host packages before local CI"
+    fi
     if [[ "$(input dependency-quality)" == true ]]; then
         dep_ref=$(jq -r '.references["codeandsolder/ci-workflows/.github/workflows/rust-dependency-gate.yml"] // ""' <<<"$contract")
         inline_ref=$(jq -r '.references["codeandsolder/ci-workflows/.github/actions/rust-dependency-quality"] // ""' <<<"$contract")
         if [[ -n "$dep_ref" && -z "$inline_ref" ]]; then
-            (shared_checkout "$dep_ref"; metadata_dependencies "$(jq -cn --arg d "$directory" '[$d]')")
+            (shared_checkout "$dep_ref"; if [[ "$preflight" == false ]]; then metadata_dependencies "$(jq -cn --arg d "$directory" '[$d]')"; fi)
         elif [[ -n "$inline_ref" && -z "$dep_ref" ]]; then
-            (shared_checkout "$inline_ref"; dependencies "$(jq -cn --arg d "$directory" '[$d]')")
+            (shared_checkout "$inline_ref"; if [[ "$preflight" == false ]]; then dependencies "$(jq -cn --arg d "$directory" '[$d]')"; fi)
         else
             fail "ambiguous or unavailable strict dependency contract"
         fi
     fi
+    if [[ "$preflight" == true ]]; then return; fi
     RUST_SKILLS2_WORKING_DIRECTORY="$directory" RUST_SKILLS2_CARGO_ARGS="$args" \
         RUST_SKILLS2_ALLOW_TEST_PANICS="$panics" bash "$gate/scripts/strict_clippy.sh" --toolchain "$RUSTUP_TOOLCHAIN"
+}
+clone_job() {
+    bash "$shared/.github/scripts/run-clone-regression.sh" "$root" "$scratch/clones-$ref" "$base" ""
 }
 source_job() {
     local manifest="$scratch/languages-$ref.json" binary channel
     local -a format
     resolve_contract "$shared/.github/workflows/source-quality.yml"
-    only_inputs java shell shell-format javascript wgsl python-quality
+    local ban_javascript=false clone_regression=false
+    local -a quality_inputs=(java shell shell-format javascript wgsl python-quality)
+    # The local adapter executes the exact pinned provider contract. Older
+    # immutable workflow revisions predate this input; do not invent it.
+    if jq -e '.inputs | has("ban-javascript")' <<<"$contract" >/dev/null; then
+        quality_inputs+=(ban-javascript)
+        ban_javascript=$(input ban-javascript)
+    fi
+    if jq -e '.inputs | has("clone-regression")' <<<"$contract" >/dev/null; then
+        quality_inputs+=(clone-regression)
+        clone_regression=$(input clone-regression)
+    fi
+    only_inputs "${quality_inputs[@]}"
+    if [[ "$preflight" == true ]]; then return; fi
+    if [[ "$clone_regression" == true ]]; then
+        clone_job
+    fi
+    if [[ "$ban_javascript" == true ]]; then
+        bash "$shared/.github/actions/no-javascript/check.sh" "$root"
+    fi
     (cd "$root" && bash "$shared/policy-wasm/host.sh" detect-languages "$manifest")
     if [[ "$(input java)" == true ]] && jq -e .has_java "$manifest" >/dev/null; then fail "Java quality host adapter unavailable"; fi
     if [[ "$(input shell)" == true ]] && jq -e .has_shell "$manifest" >/dev/null; then
@@ -206,7 +243,7 @@ source_job() {
         if [[ "$(input shell-format)" == true ]]; then format=(--format); fi
         bash "$shared/policy-wasm/host.sh" run-quality shfmt "$manifest" "$binary" "${format[@]}"
     fi
-    if [[ "$(input javascript)" == true ]] && jq -e .has_javascript "$manifest" >/dev/null; then
+    if [[ "$ban_javascript" == false && "$(input javascript)" == true ]] && jq -e .has_javascript "$manifest" >/dev/null; then
         binary=$(quality_tool oxlint)
         bash "$shared/policy-wasm/host.sh" run-quality javascript "$manifest" "$binary"
     fi
@@ -314,13 +351,7 @@ rust_job() {
         local cache_glob
         cache_glob=$(input reference-input-cache-glob)
         if [[ -n "$cache_glob" ]]; then
-            node --input-type=module -e '
-                import { globSync, statSync } from "node:fs";
-                import { isAbsolute } from "node:path";
-                const pattern = process.argv[1];
-                if (isAbsolute(pattern) || pattern.split("/").includes("..") ||
-                    !globSync(pattern).some(path => statSync(path).isFile())) process.exit(1);
-            ' "$cache_glob" || fail "reference cache glob must match repository files"
+            bash "$shared/policy-wasm/host.sh" reference-glob "$cache_glob" || fail "reference cache glob must match repository files"
         fi
     fi
     local changed_commands=''
@@ -328,12 +359,15 @@ rust_job() {
         native_inputs+=(changed-commands)
         changed_commands=$(input changed-commands)
     fi
+    # Artifact publication is hosted-only; local validation keeps its files.
+    if jq -e '.inputs | has("failure-artifact-path")' <<<"$contract" >/dev/null; then
+        native_inputs+=(failure-artifact-path failure-artifact-name)
+    fi
     only_inputs "${native_inputs[@]}"
     require_input validation-tier routine
     require_input cache-execution native
     require_input checkout-submodules false
     test_suites=$(input test-suites)
-    [[ -z "$plain_suites" || -z "$test_suites" ]] || fail "plain and instrumented test scopes are mutually exclusive"
     # This local planner does not implement the artifact/matrix graph; never
     # silently accept an execution phase it cannot reproduce.
     require_input test-phase full
@@ -356,7 +390,12 @@ rust_job() {
     export STRICT_SUITES STRICT_TOOLCHAIN
     directories=$(input dependency-directories)
     if [[ -n "$STRICT_SUITES" && -n "$directories" ]]; then fail "strict suites already derive dependency directories"; fi
-    if [[ -n "$STRICT_SUITES" ]]; then strict_scope_prepare; fi
+    if [[ -n "$STRICT_SUITES" && "$preflight" == false ]]; then strict_scope_prepare; fi
+    if [[ -n "$STRICT_SUITES" && "$preflight" == true ]]; then
+        local strict_ref
+        strict_ref=$(jq -er '.checkouts[".rust-skills2-gate"] | select(.repository == "codeandsolder/rust-skills2") | .revision | strings' <<<"$contract")
+        skills_checkout "$strict_ref"
+    fi
     compiler "$(input rust-toolchain)"
     local component installed requested_components host canonical
     local -a component_list
@@ -395,6 +434,10 @@ rust_job() {
     command=$(input command)
     [[ -n "$command" || -n "$changed_commands" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" || -n "$native_action" ]] || fail "empty Rust validation operation"
     export RUSTFLAGS="$flags"
+    if [[ "$preflight" == true ]]; then
+        [[ -z "$(input apt-packages)" ]] || fail "provision declared host packages before local CI"
+        return
+    fi
     if [[ -n "$STRICT_SUITES" ]]; then
         strict_scope_dependencies
         if [[ -z "$prepare" ]]; then strict_scope_phase preflight; fi
@@ -443,17 +486,20 @@ local_ci_run_job() {
         clone-regression)
             resolve_contract "$shared/.github/workflows/clone-regression.yml"
             only_inputs
-            bash "$shared/.github/scripts/run-clone-regression.sh" "$root" "$scratch/clones-$ref" "$base" ""
+            if [[ "$preflight" == true ]]; then return; fi
+            clone_job
             ;;
         quarantine)
             # The local branch-push plan owns the exact comparison SHA.
             [[ "$(jq -c .options <<<"$entry")" == '{}' ]] || fail "noncanonical quarantine override"
+            if [[ "$preflight" == true ]]; then return; fi
             bash "$shared/policy-wasm/host.sh" quarantine "$base" 72 auto
             ;;
         workflow-concurrency)
             resolve_contract "$shared/.github/workflows/workflow-concurrency.yml"
             only_inputs runner
             require_input runner auto
+            if [[ "$preflight" == true ]]; then return; fi
             bash "$shared/policy-wasm/run.sh" "$shared/policy-wasm/module.json" concurrency "$root"
             binary=$(quality_tool actionlint)
             bash "$shared/languages/actionlint/run.sh" "$root" "$binary" "$shared/languages/actionlint/actionlint.yaml"
@@ -462,12 +508,14 @@ local_ci_run_job() {
             resolve_contract "$shared/.github/workflows/rust-dependency-gate.yml"
             only_inputs working-directories checkout-submodules
             require_input checkout-submodules false
+            if [[ "$preflight" == true ]]; then return; fi
             metadata_dependencies "$(input working-directories)"
             ;;
         rust-sccache) rust_job ;;
         merge-gate)
             resolve_contract "$shared/.github/workflows/merge-gate.yml"
             only_inputs needs-json expected-results
+            if [[ "$preflight" == true ]]; then return; fi
             NEEDS_JSON="$(input needs-json)" EXPECTED_RESULTS="$(input expected-results)" jq -cn 'env | {needs: .NEEDS_JSON, expected: .EXPECTED_RESULTS}' |
                 bash "$shared/policy-wasm/run.sh" "$shared/policy-wasm/module.json" merge-gate "$root"
             ;;
@@ -503,8 +551,15 @@ source "$provider/scripts/local-ci-schedule.sh"
 schedule_local_ci_jobs "$scratch/plan.json" "$scratch" "${CARGO_BUILD_JOBS:-$(nproc)}" "$source_compiles"
 
 clean_candidate
-compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
-if [[ -n "$compiler_channel" ]]; then [[ "$compiler_channel" == "$RUSTUP_TOOLCHAIN" ]]; rustc +"$RUSTUP_TOOLCHAIN" -vV; fi
+if [[ "$preflight" == true ]]; then
+    # Never emit a success receipt or full-plan validation evidence for a
+    # metadata-only run. Native-context uniqueness is still checked.
+    if [[ -n "$native_context" ]]; then
+        [[ -f "$scratch/native-context.json" ]] || fail "no routine native build context"
+    fi
+    printf 'Local CI invocation preflight passed.\n'
+    exit
+fi
 jq -n --arg compiler "$compiler_channel" --slurpfile plan "$scratch/plan.json" --slurpfile results "$scratch/results.json" \
     '{plan:$plan[0],base:$plan[0].base,head:$plan[0].head,compiler:(if $compiler=="" then null else $compiler end),results:$results[0]}' >"$scratch/report.json"
 bash "$planner" --module "$module" ci-plan verify "$scratch/report.json"

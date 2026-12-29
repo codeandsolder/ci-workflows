@@ -7,17 +7,21 @@ mod clones;
 mod concurrency;
 mod dependency_report;
 mod expressions;
+mod fleet_dependency;
 mod impact_plan;
 mod impact_report;
 mod impact_types;
 mod merge_gate;
+mod native_automerge;
 mod provider_pin;
 mod quarantine;
+mod renovate_config;
 mod renovate_recheck;
 mod runner_admission;
 mod rust_tests;
 mod shell;
 mod stable_review;
+mod strict_pin;
 mod suite_plan;
 mod suite_types;
 #[cfg(all(test, not(target_os = "wasi")))]
@@ -64,6 +68,18 @@ fn dispatch_stdin_policy(policy: &str) -> Result<bool, Box<dyn Error>> {
         }
         "cargo-affected-plan" | "cargo-affected-args" => {
             cargo_affected::decide(policy)?;
+            return Ok(true);
+        }
+        "strict-policy-pin" => {
+            strict_pin::execute()?;
+            return Ok(true);
+        }
+        "fleet-dependency" => {
+            fleet_dependency::execute()?;
+            return Ok(true);
+        }
+        "native-automerge" => {
+            native_automerge::execute()?;
             return Ok(true);
         }
         "renovate-recheck" => {
@@ -126,6 +142,7 @@ fn dispatch_checkout_policy(root: &Path, policy: &str) -> Result<bool, Box<dyn E
         }
         "strict-suite-plan" | "plain-suite-plan" => suite_plan::execute(root, policy)?,
         "dependency-directories" | "dependency-report" => dependency_report::execute(root, policy)?,
+        "renovate-config" => renovate_config::execute(root)?,
         _ => return Ok(false),
     }
     Ok(true)

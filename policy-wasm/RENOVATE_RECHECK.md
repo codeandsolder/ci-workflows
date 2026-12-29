@@ -30,8 +30,7 @@ grace period. The WASM guest never issues GitHub mutations.
 
 Run the independent unit tests against both the built and packaged module:
 
-    node scripts/renovate-quarantine-recheck.test.mjs policy-wasm/module.json
-    node --test scripts/renovate-quarantine-recheck.integration.test.mjs
+    bash scripts/test-fleet-transport.sh policy-wasm/module.json
 
 The integration test uses a local fake gh executable to prove that a dry
 run cannot mutate, mixed failures block reruns, and multiple aged failures

@@ -201,6 +201,15 @@ mod tests {
     use crate::test_fixture::Fixture;
     use std::process::Command;
 
+    fn rejection(result: Result<usize>) -> Result<String> {
+        match result {
+            Err(error) => Ok(error.to_string()),
+            Ok(count) => {
+                Err(format!("expected edition rejection, accepted {count} packages").into())
+            }
+        }
+    }
+
     fn package(edition: &str) -> String {
         format!("[package]\nname = 'fixture'\nversion = '0.1.0'\n{edition}\n")
     }
@@ -249,7 +258,7 @@ mod tests {
             "[workspace]\n[workspace.package]\nedition = '2021'\n",
         )?;
         fixture.write("independent/Cargo.toml", &package(""))?;
-        let error = check(&tracked(root)?).unwrap_err().to_string();
+        let error = rejection(check(&tracked(root)?))?;
         assert!(error.contains("nested/member/Cargo.toml: effective Rust edition 2021"));
         assert!(error.contains("independent/Cargo.toml: effective Rust edition 2015"));
         assert!(!error.contains("member/Cargo.toml: effective Rust edition 2015"));
@@ -267,23 +276,15 @@ mod tests {
         assert_eq!(check(&tracked(root)?)?, 1);
         fixture.write("tests/new/Cargo.toml", &package("edition = '2018'"))?;
         git(root, &["add", "."])?;
-        let error = check(&tracked(root)?).unwrap_err().to_string();
+        let error = rejection(check(&tracked(root)?))?;
         assert!(error.contains("tests/new/Cargo.toml: effective Rust edition 2018"));
         fixture.write("tests/new/Cargo.toml", &package("edition = '2024'"))?;
         fixture.write("tests/old/Cargo.toml", &package("edition = '2024'"))?;
         assert!(
-            check(&tracked(root)?)
-                .unwrap_err()
-                .to_string()
-                .contains("unused or edition-mismatched exception")
+            rejection(check(&tracked(root)?))?.contains("unused or edition-mismatched exception")
         );
         fixture.write("tests/old/Cargo.toml", &package("edition = '2021'"))?;
-        assert!(
-            check(&tracked(root)?)
-                .unwrap_err()
-                .to_string()
-                .contains("effective Rust edition 2021")
-        );
+        assert!(rejection(check(&tracked(root)?))?.contains("effective Rust edition 2021"));
         Ok(())
     }
 
@@ -315,9 +316,7 @@ mod tests {
         )?;
         assert!(!root.join("nested/Cargo.toml").exists());
         assert!(
-            check(&tracked(root)?)
-                .unwrap_err()
-                .to_string()
+            rejection(check(&tracked(root)?))?
                 .contains("nested/Cargo.toml: effective Rust edition 2021")
         );
         Ok(())
@@ -331,7 +330,7 @@ mod tests {
         fixture.write("Cargo.toml", &package("edition.workspace = true"))?;
         fixture.write("broken/Cargo.toml", "invalid TOML")?;
         git(root, &["add", "."])?;
-        let error = check(&tracked(root)?).unwrap_err().to_string();
+        let error = rejection(check(&tracked(root)?))?;
         assert!(error.contains("without a tracked workspace.package.edition"));
         assert!(error.contains("broken/Cargo.toml: invalid Cargo manifest"));
         Ok(())

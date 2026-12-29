@@ -1,0 +1,107 @@
+name: Prepare policy bundles
+run-name: policy-bundles ${{ inputs.pr }} ${{ inputs.head }} ${{ inputs.base }}
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open Renovate pull request number
+        required: true
+        type: string
+      head:
+        description: Exact Renovate head SHA
+        required: true
+        type: string
+      base:
+        description: Exact reviewed main SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: prepare-policy-bundles-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'codeandsolder/ci-workflows' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact live dependency candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          HEAD: ${{ inputs.head }}
+          BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          [[ $PR =~ ^[1-9][0-9]*$ && $HEAD =~ ^[0-9a-f]{40}$ && $BASE =~ ^[0-9a-f]{40}$ ]]
+          test "$BASE" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$BASE"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" | jq -e --arg head "$HEAD" --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and (.draft | not) and .user.login == "renovate[bot]"
+            and .head.repo.full_name == $repo and (.head.ref | startswith("renovate/"))
+            and .head.sha == $head and .base.ref == "main" and .base.repo.full_name == $repo
+          '
+          git fetch --no-tags --no-recurse-submodules origin "refs/pull/$PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD"
+          bash policy-wasm/bundle-candidate.sh . prepare "$BASE" "$HEAD"
+      - name: Enforce external crate release age
+        id: quarantine
+        uses: ./.github/actions/cargo-release-quarantine
+        with:
+          base-ref: ${{ inputs.base }}
+          hours: "72"
+          fail-on-blocked: "false"
+      - uses: ./.github/actions/resolve-rust-toolchain
+        if: steps.quarantine.outputs.eligible == 'true'
+        id: compiler
+      - uses: ./.github/actions/install-rust-toolchain
+        if: steps.quarantine.outputs.eligible == 'true'
+        with:
+          toolchain: ${{ steps.compiler.outputs.channel }}
+          targets: wasm32-wasip1,x86_64-unknown-linux-musl
+          select: "true"
+      - uses: ./.github/actions/setup-sccache
+        if: steps.quarantine.outputs.eligible == 'true'
+        with:
+          rust-toolchain: ${{ steps.compiler.outputs.channel }}
+          rustflags: ""
+          # This runs against unmerged dependency inputs. Do not publish a
+          # compiler-cache archive to the trusted main-branch cache.
+          transfer-cache: "false"
+      - name: Regenerate and verify both bundles
+        if: steps.quarantine.outputs.eligible == 'true'
+        env:
+          COMPILER: ${{ steps.compiler.outputs.channel }}
+        run: |
+          set -euo pipefail
+          bash policy-wasm/build.sh "$RUNNER_TEMP/policy-guest"
+          bash policy-wasm/build-host.sh "$RUNNER_TEMP/policy-native"
+          guest="$RUNNER_TEMP/policy-guest/wasm32-wasip1/release/ci-policy.wasm"
+          native="$RUNNER_TEMP/policy-native/x86_64-unknown-linux-musl/release/ci-host"
+          bash policy-wasm/package.sh pack "$guest" "$COMPILER"
+          bash policy-wasm/package-host.sh pack "$native" "$COMPILER"
+          bash policy-wasm/package.sh verify "$guest" "$COMPILER"
+          bash policy-wasm/package-host.sh verify "$native" "$COMPILER"
+      - name: Finalize mandatory sccache
+        if: always()
+        uses: ./.github/actions/finalize-sccache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.quarantine.outputs.eligible == 'true'
+        with:
+          name: policy-bundles-${{ inputs.head }}-${{ inputs.base }}
+          path: |
+            policy-wasm/module.json
+            policy-wasm/module.wasm.gz
+            policy-wasm/host.json
+            policy-wasm/host-linux-x86_64.gz
+          if-no-files-found: error
+          retention-days: 2

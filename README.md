@@ -59,7 +59,27 @@ on a no-source skip.
 
 ## Conditional shell, JavaScript, WGSL and Actions quality
 
-The source-only reusable workflow (.github/workflows/source-quality.yml) now discovers tracked source and conditionally runs Java PMD, ShellCheck, shfmt syntax checking, Oxlint correctness and headless Naga WGSL validation, all in one Linux runner. Rust-first repositories already using strict Ruff/ty must not duplicate that check; Python-first repositories can opt in to the same pinned action. Shell formatting is opt-in until consumer formatting debt is resolved. The existing reusable workflow-concurrency policy also runs pinned actionlint in its own existing runner. The language modules README has the consumer invocation contract, source-composition rules and version pins.
+For workflows using both source quality and duplicate-code regression, set
+`clone-regression: true` on the source-quality reusable workflow. This runs the
+same base-relative scanner, report and artifact contract in the existing source
+runner, including local CI, without a second runner allocation. Remove the
+separate clone job and update any terminal gate's expected prerequisite set.
+
+The source-only reusable workflow (.github/workflows/source-quality.yml) now discovers tracked source and conditionally runs Java PMD, ShellCheck, shfmt syntax checking, a default-on JavaScript/TypeScript prohibition (Oxlint for explicit exceptions) and headless Naga WGSL validation, all in one Linux runner. Rust-first repositories already using strict Ruff/ty must not duplicate that check; Python-first repositories can opt in to the same pinned action. Shell formatting is opt-in until consumer formatting debt is resolved. The existing reusable workflow-concurrency policy also runs pinned actionlint in its own existing runner. The language modules README has the consumer invocation contract, source-composition rules and version pins.
+
+### No JavaScript or TypeScript by default
+
+The shared source-quality job fails if the caller Git index contains any
+`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx` file
+(case-insensitive). Tests, CI scripts, vendored and checked-in generated
+sources are included; untracked generated bindings and build artifacts
+are not. There are no path exemptions or historical baselines. This
+cheap index check runs before language tooling, with the same rule in
+the local CI adapter. Only an explicit `ban-javascript: false` workflow
+input permits JS/TS; `javascript: false` alone does not. Where the ban is
+explicitly disabled, the existing Oxlint correctness module remains
+enabled by default. This is a tracked source-file gate, not an embedded
+script parser.
 
 ## Two-tier Rust CI and stale-run cancellation
 
@@ -241,7 +261,10 @@ full tests without affected-test or profiling instrumentation. Each scope
 compiles its exact Cargo selection once, executes ordinary tests in
 parallel with Nextest, and optionally runs an explicit ignored-test
 filter against the same binary metadata. Doctests are a separate Cargo
-scope because Nextest cannot execute them.
+scope because Nextest cannot execute them. In a routine, native, full-phase
+job, instrumented `test-suites` and uninstrumented `plain-test-suites` may
+coexist. Keep their test selections disjoint; coverage reports describe only
+the instrumented scopes. Sharded jobs do not admit plain scopes.
 
 ~~~yaml
 with:
@@ -257,21 +280,35 @@ targets. Native jobs sharing the target remain serialized, and publication
 requires successful evidence for every planned job. Each job and native
 test stage emits elapsed-time measurements.
 
-## Enforced PR workflow supersession policy
+## Enforced PR and branch workflow supersession policy
 
 GitHub does **not** inherit workflow-level concurrency from a reusable workflow.
-Every workflow with actionable pull-request triggers must declare its own
-workflow-level group, scoped to the PR and ideally to the workflow/event type.
+Every workflow with actionable pull-request or branch-push triggers must declare
+its own workflow-level group, scoped to the PR or stable branch ref, and
+cancel superseded revisions.
 This configuration is **verified centrally** rather than reimplemented as
 repository-specific tests: the canonical checker and its composite Action live
 in [.github/actions/workflow-concurrency-policy](.github/actions/workflow-concurrency-policy/).
 It checks *every* YAML workflow in the caller repository, including
 non-Rust tasks, and rejects missing/disabled cancellation, PR-key collisions,
 invalid PR-target group identity and unsafe mixed-event groups. Pure
-PR-close cleanup, workflow_call-only, release-only and non-PR workflows
-do not require PR supersession. Test fixtures and the provider's own hosted
-check are the frozen, independently derived 56-case WASI fixtures in
-[policy-wasm/concurrency.test.mjs](policy-wasm/concurrency.test.mjs) and
+PR-close cleanup, workflow_call-only, tags-only release workflows and other
+non-PR/non-branch-push workflows do not require revision supersession. An
+explicit root comment immediately above concurrency can preserve branch
+publication runs when each revision has independent, non-supersedable effects:
+
+```yaml
+# ci-workflow-supersession: preserve-push; each revision publishes a distinct immutable release artifact
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```
+
+This exception does not waive PR cancellation. Prefer separating routine
+validation from non-supersedable publication. Use a separate concurrency
+group for explicitly requested historical qualification. Test fixtures and the provider's own hosted
+check are the frozen, independently derived 69-case WASI fixtures in
+[policy-wasm/boundary.test.sh](policy-wasm/boundary.test.sh) and
 [policy-wasm/fixtures/concurrency.json](policy-wasm/fixtures/concurrency.json),
 with a standalone gate at .github/workflows/provider-ci.yml.
 No Python runtime is required for workflow cancellation tests.
@@ -297,12 +334,10 @@ groups; never use global cancellation for independent PR builds.
 The rust-skills2 strict CI calls the same pinned action during its regular
 validation, so projects already consuming the shared strict gate acquire
 enforcement without a separate per-repository check. Non-Rust projects can call
-the provider's reusable validation workflow. Its `runner: auto` default
-uses the registered `local-ci` runner for private callers and hosted Ubuntu
-for public callers. Static-only private repositories without registered
-`local-ci` runners may explicitly request a GitHub-hosted runner with
-`runner: '"ubuntu-24.04"'` and do not need host/runner provisioning merely
-to lint workflow YAML. This is enforcement of native GitHub Actions
+the provider's reusable validation workflow. Private callers always use
+registered `local-ci` runners, including source-only and metadata checks.
+Public callers may select their GitHub-hosted runner. Missing private
+runner enrollment must be fixed through the canonical runner provisioning. This is enforcement of native GitHub Actions
 cancellation, not a custom polling daemon.
 
 The concurrency checker executes the provider's digest-verified Rust/WASI
@@ -315,13 +350,17 @@ because GitHub requires concurrency at the *caller* workflow level):
 ~~~yaml
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 ~~~
 
 ## Required merge-gate contract (pilot)
 
 For first-party workflows with conditional job graphs, use one terminal gate
-per workflow instead of requiring each conditional job independently. The
+per workflow instead of requiring each conditional job independently.
+Use `if: ${{ !cancelled() }}` on both the caller gate and reusable job:
+this evaluates failed/skipped dependencies but prevents a cancelled run from
+queuing another runner allocation. Never use job-level `always()` for a
+terminal gate. The
 shared reusable workflow compares the caller's native dependency results to
 an exact declared expectation for every direct prerequisite. Missing jobs,
 unexpected jobs, failures, cancellation, malformed evidence and unexpected
@@ -332,7 +371,7 @@ needed; the dependency results belong to the same Actions execution.
 ~~~yaml
   merge-gate:
     name: CI merge gate
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [scope, strict-rust, tests]
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@PINNED_PROVIDER_SHA
     with:
@@ -379,7 +418,7 @@ Use the shared `renovate-native-automerge` preset as a final extension after
 the existing shared fleet preset, only after installing the required CI rules.
 It changes the merge transport, not dependency eligibility or release age.
 Do not apply it to repositories whose GitHub plan cannot enforce rulesets,
-or to upstream-tracking forks, which intentionally use direct rebases.
+or to upstream-tracking forks, which use the dedicated publication identity and their existing required-check ruleset described below.
 
 For each repository, review every mandatory PR workflow, including native
 tests, quarantine and strict source validation. Establish an unconditional
@@ -389,9 +428,9 @@ if a merge queue is used. Do not infer the required gate set from whichever
 checks happened to report. Use the full reviewed set of exact context names.
 
 ```bash
-node scripts/native-renovate-automerge.mjs plan codeandsolder/REPO MERGED_PR \\
+bash policy-wasm/host.sh native-automerge plan codeandsolder/REPO MERGED_PR \\
   'CI merge gate / Verify expected job results'
-node scripts/native-renovate-automerge.mjs apply codeandsolder/REPO MERGED_PR \\
+bash policy-wasm/host.sh native-automerge apply codeandsolder/REPO MERGED_PR \\
   'CI merge gate / Verify expected job results'
 ```
 
@@ -413,7 +452,7 @@ first; never leave native Renovate automerge without enforced checks.
 
 ## Coordinated strict policy promotion
 
-The provider consumes one immutable rust-skills2 revision for both integrated Rust and standalone Python quality. Promote the two pins in a single tested provider PR with `node scripts/promote-strict-policy.mjs /path/to/rust-skills2 MERGED_SHA` after fetching rust-skills2 main. The provider-local Renovate exception prevents independent Python-action digest bumps and reciprocal provider-only commit churn. Other consumers and other dependency updates still use normal CI-gated Renovate automerge.
+The provider consumes one immutable rust-skills2 revision for both integrated Rust and standalone Python quality. Promote the two pins in a single tested provider PR with `bash policy-wasm/host.sh strict-policy-pin /path/to/rust-skills2 MERGED_SHA` after fetching rust-skills2 main. The provider-local Renovate exception prevents independent Python-action digest bumps and reciprocal provider-only commit churn. Other consumers and other dependency updates still use normal CI-gated Renovate automerge.
 
 ## Renovate: one fleet policy, small consumer exceptions
 
@@ -718,7 +757,7 @@ Before publishing a new private CI caller, use the installation's authenticated
 GitHub CLI (on the controller, not in the PR's unprivileged CI job):
 
 ```sh
-node scripts/runner-availability.mjs require codeandsolder/REPO self-hosted Linux X64 local-ci
+bash policy-wasm/host.sh runner-availability require codeandsolder/REPO self-hosted Linux X64 local-ci
 ```
 
 An idle or busy *online* matching registration is sufficient for admission.
@@ -726,7 +765,7 @@ No registration or offline-only matches fail admission. Never substitute a
 public hosted runner for a private missing capability.
 
 ```sh
-node scripts/runner-availability.mjs audit
+bash policy-wasm/host.sh runner-availability audit
 ```
 
 The read-only fleet scan expands queued and running workflow records into actual
@@ -742,7 +781,7 @@ registrations for custom selectors. See
 [portable runner policy](policy-wasm/RUNNER_ADMISSION.md) for the JSON contract,
 semantics and parity tests.
 
-Contribution-only forks (Anubis, Hayro) are excluded from automatic fleet maintenance and runner admission through `scripts/fleet-scope.mjs`. Do not onboard or update their CI except for upstream-directed contribution work.
+Contribution-only forks (Anubis, Hayro) are excluded from automatic fleet maintenance and runner admission through `policy-wasm/src/host/fleet_scope.rs`. Do not onboard or update their CI except for upstream-directed contribution work.
 
 ## Upstream-tracking forks
 
@@ -857,7 +896,7 @@ The provider has one authoritative validation workflow. It uses a single seven-d
 
 ### Fleet dependency reports
 
-Run `node scripts/fleet-dependency-report.mjs OWNER OUTPUT_DIRECTORY [REPOSITORY ...]` with an authenticated GitHub CLI. By default it inventories non-archived repositories whose primary language is Rust; explicit repository names allow focused checks. It prefers the newest usable default-branch scan and falls back to a pull-request scan, keeping workspace reports at one source revision. Public reports come from dependency-health artifacts; private reports and artifact-upload failures are recovered from job logs. The output `reports.json` includes the source run, branch, revision, workspace directory, raw findings, deduplicated counts, and unavailable reports. `latestCandidateSha` identifies newer CI without a usable scan; a zero is reported only for a valid scanner result. The inventory is bounded to recent workflow runs and the artifact API's latest page, so absence is not proof of no historical scan. Store this output outside the checkout.
+Run `bash policy-wasm/host.sh fleet-dependency-report OWNER OUTPUT_DIRECTORY [REPOSITORY ...]` with an authenticated GitHub CLI. By default it inventories non-archived repositories whose primary language is Rust; explicit repository names allow focused checks. It prefers the newest usable default-branch scan and falls back to a pull-request scan, keeping workspace reports at one source revision. Public reports come from dependency-health artifacts; private reports and artifact-upload failures are recovered from job logs. The output `reports.json` includes the source run, branch, revision, workspace directory, raw findings, deduplicated counts, and unavailable reports. `latestCandidateSha` identifies newer CI without a usable scan; a zero is reported only for a valid scanner result. The inventory is bounded to recent workflow runs and the artifact API's latest page, so absence is not proof of no historical scan. Store this output outside the checkout.
 
 ### Shared CI executable release
 
@@ -869,7 +908,9 @@ first-party tools using mandatory sccache and verifies each executable.
 Successful main CI publishes an immutable `ci-tools-<recipe SHA256>` release,
 then a versioned provider release and advances `ci-release`. Consumers select
 the tool bundle from the exact provider checkout, not a mutable "latest" asset
-or a separate tool version list. Candidate provider validation explicitly
+or a separate tool version list. Use the same published bundle for ripgrep
+(`rg`) and ShellCheck in caller validation; do not rely on the hosted
+runner having a distribution package index. Candidate provider validation explicitly
 builds its not-yet-published inputs; consumers never fall back to such a build.
 
 ### Automated lockfile security repair
@@ -887,13 +928,26 @@ managed GitHub App credentials and the verified shared CI release scanner.
 
 ## Exact-rebase upstream publication
 
-Upstream-tracking forks intentionally have no default-branch protection that
-requires a pull request or prohibits non-fast-forward pushes. Their tracker
-validates the mature candidate before publishing the exact revision with an
-atomic expected-base lease and a fork-history archive. Only the publication
-job has repository contents write permission; preparation, generation and
-candidate validation remain read-only. The ordinary repository-scoped Actions
-token is sufficient. No publication deploy key, environment secret, ruleset
-exception or administrator enrollment is needed. Do not enroll tracking forks
-in native PR merge protection automation. First-party repositories retain
-normal branch protection.
+Upstream-tracking forks retain active default-branch rules requiring the
+reviewed PR status checks, pull requests, linear history and no force pushes.
+Normal merge bots and the repository-scoped Actions token have no bypass.
+The tracker validates the mature candidate before publishing the exact revision
+with an atomic expected-base lease and a fork-history archive.
+
+Configure each tracking repository with a single dedicated write deploy key
+named `upstream-publication`. Put its private key in the
+`UPSTREAM_PUBLICATION_KEY` secret of the `upstream-publication` environment,
+restricted to the exact default branch (branch, not tag). The deploy-key
+bypass actor is repository-wide for deploy keys: do not add other write deploy
+keys to these repositories. The default-branch deletion rule belongs to a
+separate active ruleset with no bypass. No other integration or user bypass
+is needed. The ordinary PR checks remain required even with native automerge.
+
+Only the scheduled/manual publication job on the target branch enters that
+environment after exact-candidate validation. Its Actions token is read-only,
+and checkout authenticates publication with the dedicated SSH key and strict
+host verification. Preparation, generation and candidate validation never
+receive the key. A missing key fails closed. Keep the existing atomic lease,
+fork-history archive and quarantine; a failed check or concurrent base update
+must never be published. First-party repositories retain normal branch
+protection without a deploy-key exception.

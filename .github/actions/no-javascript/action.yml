@@ -1,0 +1,7 @@
+name: Reject tracked JavaScript and TypeScript
+description: Enforce repository-wide source-file prohibition without compilation
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/check.sh" "$GITHUB_WORKSPACE"

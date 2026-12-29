@@ -1,0 +1,15 @@
+name: Test JavaScript prohibition
+description: Exercise real Git index and reusable workflow defaults without compilation
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        bash "$GITHUB_ACTION_PATH/../no-javascript/test.sh"
+        "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json ci-plan contract .github/workflows/source-quality.yml '{}' |
+          jq -e '.inputs["ban-javascript"] == true'
+        "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json ci-plan contract .github/workflows/source-quality.yml '{"ban-javascript":"false"}' |
+          jq -e '.inputs["ban-javascript"] == false'
+        "$RUNNER_TEMP/ci-host" policy-wasm/run.sh policy-wasm/module.json ci-plan contract .github/workflows/source-quality.yml '{"javascript":"false"}' |
+          jq -e '.inputs["ban-javascript"] == true and .inputs.javascript == false'

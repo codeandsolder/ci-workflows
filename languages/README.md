@@ -6,12 +6,14 @@ The reusable workflow .github/workflows/source-quality.yml uses one Linux X64 ru
 
 Invoke the reusable workflow as a normal job, pinned to a full merged commit SHA followed by the branch comment "# main" so Renovate can advance it.
 
-The default checks are blocking ShellCheck for Bash/POSIX scripts, shfmt syntax parsing (also parses Zsh), Oxlint correctness for JavaScript/TypeScript, Java PMD 7.29.0, and CPU-only Naga 30.0.2 WGSL parsing and semantic validation. Versioned binaries (ShellCheck 0.11.0, shfmt 3.14.1 and Oxlint 1.95.0) are installed in runner temp and SHA256-verified.
+The default checks are blocking ShellCheck for Bash/POSIX scripts, shfmt syntax parsing (also parses Zsh), a repository-wide ban on tracked JavaScript/TypeScript (Oxlint correctness only for explicit exceptions), Java PMD 7.29.0, and CPU-only Naga 30.0.2 WGSL parsing and semantic validation. Versioned binaries (ShellCheck 0.11.0, shfmt 3.14.1 and Oxlint 1.95.0) are installed in runner temp and SHA256-verified.
 
 Optional workflow inputs:
 - shell-format: true — enforce shfmt formatting, not just syntax. Enable only after normalizing each consumer.
 - python-quality: true — run the existing strict rust-skills2 Ruff + ty policy for Python-first projects, without the Rust-only restriction on non-CI Python source. Rust callers already running strict Rust must not duplicate this pass.
-- shell: false, javascript: false, wgsl: false, java: false — skip a module when the caller already has equivalent native checks, not as an unrecorded lint exemption.
+- ban-javascript: false — explicitly permit JavaScript/TypeScript. Default true; all eight source extensions (js, mjs, cjs, jsx, ts, mts, cts, tsx) are forbidden anywhere in the caller Git index, case-insensitively, including CI and test tools. Checked-in generated files count; untracked outputs do not. This checks file types, not embedded scripts.
+- javascript: false — skip Oxlint for an explicit JS/TS exception; this does not disable the ban.
+- shell: false, wgsl: false, java: false — skip a module when the caller already has equivalent native checks, not as an unrecorded lint exemption.
 
 The detector recognizes Bash/POSIX extensions and extensionless shell shebangs. ShellCheck cannot analyze Zsh; such scripts are still parsed by shfmt. Filenames with spaces are safe, and source paths are checked against the caller root. No untracked build outputs or injected provider source are analyzed.
 
