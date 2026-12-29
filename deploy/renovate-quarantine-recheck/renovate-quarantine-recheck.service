@@ -22,6 +22,7 @@ ReadWritePaths=/srv/ci-workflows
 ProtectHome=true
 CacheDirectory=renovate-quarantine-recheck
 Environment=RUNNER_TEMP=/var/cache/renovate-quarantine-recheck
+Environment=WASMER_DIR=/var/cache/renovate-quarantine-recheck/wasmer-home
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true

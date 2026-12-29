@@ -211,7 +211,7 @@ clone_job() {
 }
 source_job() {
     local manifest="$scratch/languages-$ref.json" binary channel
-    local -a format
+    local -a format detector_args=() python_args=()
     resolve_contract "$shared/.github/workflows/source-quality.yml"
     local ban_javascript=false clone_regression=false
     local -a quality_inputs=(java shell shell-format javascript wgsl python-quality)
@@ -220,6 +220,13 @@ source_job() {
     if jq -e '.inputs | has("ban-javascript")' <<<"$contract" >/dev/null; then
         quality_inputs+=(ban-javascript)
         ban_javascript=$(input ban-javascript)
+    fi
+    if jq -e '.inputs | has("upstream-baseline")' <<<"$contract" >/dev/null; then
+        quality_inputs+=(upstream-baseline)
+        local baseline
+        baseline=$(input upstream-baseline)
+        if [[ -n "$baseline" ]]; then detector_args=(--upstream-baseline "$baseline"); fi
+        python_args=(--source-manifest "$manifest")
     fi
     if jq -e '.inputs | has("clone-regression")' <<<"$contract" >/dev/null; then
         quality_inputs+=(clone-regression)
@@ -233,7 +240,7 @@ source_job() {
     if [[ "$ban_javascript" == true ]]; then
         bash "$shared/.github/actions/no-javascript/check.sh" "$root"
     fi
-    (cd "$root" && bash "$shared/policy-wasm/host.sh" detect-languages "$manifest")
+    (cd "$root" && bash "$shared/policy-wasm/host.sh" detect-languages "${detector_args[@]}" "$manifest")
     if [[ "$(input java)" == true ]] && jq -e .has_java "$manifest" >/dev/null; then fail "Java quality host adapter unavailable"; fi
     if [[ "$(input shell)" == true ]] && jq -e .has_shell "$manifest" >/dev/null; then
         binary=$(quality_tool shellcheck)
@@ -249,7 +256,7 @@ source_job() {
     fi
     if [[ "$(input python-quality)" == true ]] && jq -e .has_python "$manifest" >/dev/null; then
         skills_checkout "$(reference codeandsolder/rust-skills2/.github/actions/python-strict)"
-        RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI=false bash "$gate/scripts/strict_python.sh"
+        RUST_SKILLS2_BAN_PYTHON_OUTSIDE_CI=false bash "$gate/scripts/strict_python.sh" "${python_args[@]}"
     fi
     if [[ "$(input wgsl)" == true ]] && jq -e .has_wgsl "$manifest" >/dev/null; then
         : "${RUSTC_WRAPPER:?managed sccache required}"
@@ -545,7 +552,10 @@ local_ci_finish_job() {
 # The plan's independent jobs can overlap; reserve compiler slots separately
 # from metadata/source-only jobs. Source quality may compile the WGSL tool.
 source_compiles=false
-if [[ -n $(git ls-files -- '*.wgsl') ]]; then source_compiles=true; fi
+if [[ -n $(git ls-files -- ':(icase,glob)**/*.wgsl' .github/wgsl-quality.json) ]] ||
+    jq -e 'any(.jobs[]; .kind=="source-quality" and ((.options["upstream-baseline"] // "") != ""))' "$scratch/plan.json" >/dev/null; then
+    source_compiles=true
+fi
 # shellcheck source=scripts/local-ci-schedule.sh
 source "$provider/scripts/local-ci-schedule.sh"
 schedule_local_ci_jobs "$scratch/plan.json" "$scratch" "${CARGO_BUILD_JOBS:-$(nproc)}" "$source_compiles"
