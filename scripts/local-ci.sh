@@ -64,6 +64,11 @@ jq -c '{base,head,branch,jobs:[.jobs[]|{id,kind,ref}],skipped}' "$scratch/plan.j
 for required in "$@"; do
     jq -e --arg kind "$required" 'any(.jobs[]; .kind==$kind)' "$scratch/plan.json" >/dev/null || { echo "missing required CI operation: $required" >&2; exit 2; }
 done
+# The current provider enforces repository-wide source policy before launching
+# the routine Rust job DAG; no additional compilation or Cargo resolution.
+if jq -e 'any(.jobs[]; .kind == "rust-sccache" or .kind == "strict-rust" or .kind == "rust-dependency-gate")' "$scratch/plan.json" >/dev/null; then
+    bash "$planner" rust-edition
+fi
 compiler_channel=$(jq -r '.toolchain // ""' "$scratch/plan.json")
 if [[ -n "$compiler_channel" ]]; then
     [[ "$compiler_channel" == "${RUSTUP_TOOLCHAIN:-}" ]] || { echo "local compiler disagrees with exact candidate pin" >&2; exit 2; }

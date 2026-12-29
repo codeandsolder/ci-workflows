@@ -1,5 +1,5 @@
 name: Enforce canonical Rust CI sccache
-description: Validate Rust compiling workflows against centrally owned cache lifecycle rules
+description: Validate Rust editions and compiling workflows against centrally owned cache lifecycle rules
 inputs:
   strict-ref:
     description: Expected immutable rust-skills2 strict gate commit SHA
@@ -8,6 +8,9 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Require Rust edition 2024
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" rust-edition
     - name: Validate Rust CI cache contracts
       shell: bash
       env:
