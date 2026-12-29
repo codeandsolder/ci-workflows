@@ -58,17 +58,19 @@ mod tests {
     }
 }
 RS
-# Exercise the exact same Naga source validator as hosted source-quality.
-cat >"$repo/src/fixture.wgsl" <<'WGSL'
-@compute @workgroup_size(1)
-fn main() {}
-WGSL
+# A maintained fork can inherit invalid source. The scoped caller must ignore
+# this untouched upstream shader but still validate its own downstream shader.
+printf 'not a WGSL shader\n' >"$repo/src/inherited.wgsl"
 export CARGO_TARGET_DIR="$tmp/target" CARGO_BUILD_BUILD_DIR="$tmp/target"
 (cd "$repo"; cargo generate-lockfile --offline)
 (cd "$repo/tools/nested"; cargo generate-lockfile --offline)
 git -C "$repo" add .
 git -C "$repo" commit -qm base
 base=$(git -C "$repo" rev-parse HEAD)
+cat >"$repo/src/fixture.wgsl" <<'WGSL'
+@compute @workgroup_size(1)
+fn main() {}
+WGSL
 mkdir -p "$repo/.github/workflows"
 cat >"$repo/.github/workflows/unconventional.yaml" <<YAML
 name: Local provider smoke
@@ -110,6 +112,7 @@ jobs:
   quality:
     uses: codeandsolder/ci-workflows/.github/workflows/source-quality.yml@$revision
     with:
+      upstream-baseline: $base
       clone-regression: true
   quarantine:
     runs-on: ubuntu-24.04
@@ -141,6 +144,7 @@ git -C "$repo" commit -qm candidate
     [[ $(<"$tmp/wrong-compiler.log") == *'local compiler disagrees with exact candidate pin'* ]]
     bash "$provider/scripts/local-ci.sh" "$base" main "$skills_repo" "$provider" --candidate-provider --native-context "$tmp/context.json" source-quality quarantine rust-sccache merge-gate >"$tmp/pass.log" 2>&1 || { cat "$tmp/pass.log"; exit 1; }
     [[ $(<"$tmp/pass.log") == *'"verified":true'* ]]
+    [[ $(<"$tmp/pass.log") == *"Downstream sources relative to $base"* ]]
     [[ $(<"$tmp/pass.log") == *'tests::answer'* ]]
     [[ $(<"$tmp/pass.log") == *'tests::native_reference'* ]]
     [[ $(<"$tmp/pass.log") == *'instrumented_nested_scope_runs'* ]]

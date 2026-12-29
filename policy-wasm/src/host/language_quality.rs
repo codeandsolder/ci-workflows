@@ -2,7 +2,7 @@
 use regex::Regex;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     error::Error,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -23,16 +23,17 @@ const LANGUAGES: [&str; 7] = [
 
 fn extension_language(extension: &str) -> Option<&'static str> {
     match extension {
-        "java" => Some("java"),
+        "java" => return Some("java"),
+        "rs" => return Some("rust"),
+        _ => {}
+    }
+    match extension.to_ascii_lowercase().as_str() {
         "wgsl" => Some("wgsl"),
-        "rs" => Some("rust"),
-        _ => match extension.to_ascii_lowercase().as_str() {
-            "js" | "mjs" | "cjs" | "jsx" => Some("javascript"),
-            "ts" | "mts" | "cts" | "tsx" => Some("typescript"),
-            "py" | "pyi" | "pyw" => Some("python"),
-            "sh" | "bash" | "zsh" => Some("shell"),
-            _ => None,
-        },
+        "js" | "mjs" | "cjs" | "jsx" => Some("javascript"),
+        "ts" | "mts" | "cts" | "tsx" => Some("typescript"),
+        "py" | "pyi" | "pyw" => Some("python"),
+        "sh" | "bash" | "zsh" => Some("shell"),
+        _ => None,
     }
 }
 
@@ -46,7 +47,69 @@ fn shell_script(path: &Path, pattern: &Regex) -> Result<bool> {
     Ok(pattern.is_match(&String::from_utf8_lossy(line)))
 }
 
-fn detect(root: &Path) -> Result<BTreeMap<&'static str, Vec<String>>> {
+const WGSL_CONFIG: &str = ".github/wgsl-quality.json";
+
+struct Discovery {
+    sources: BTreeMap<&'static str, Vec<String>>,
+    tracked_wgsl: Vec<String>,
+    wgsl_config_tracked: bool,
+    validate_wgsl: bool,
+}
+
+/// Compare the complete downstream tracked tree to an immutable upstream ancestor, not
+/// merely the latest PR delta. Renames become deletion plus addition, so the
+/// destination is checked even if its contents did not change.
+fn downstream_paths(root: &Path, baseline: &str) -> Result<BTreeSet<String>> {
+    if !matches!(baseline.len(), 40 | 64)
+        || !baseline
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("Upstream source baseline must be a full lowercase Git commit ID".into());
+    }
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+    };
+    let commit = git(&["rev-parse", "--verify", &format!("{baseline}^{{commit}}")])?;
+    if !commit.status.success() || String::from_utf8(commit.stdout)?.trim() != baseline {
+        return Err("Upstream source baseline is not an available exact commit".into());
+    }
+    if !git(&["merge-base", "--is-ancestor", baseline, "HEAD"])?
+        .status
+        .success()
+    {
+        return Err("Upstream source baseline is not an ancestor of the caller HEAD".into());
+    }
+    let changed = git(&[
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=none",
+        "-z",
+        baseline,
+        "--",
+    ])?;
+    if !changed.status.success() {
+        return Err("Cannot compare tracked sources with upstream baseline".into());
+    }
+    Ok(String::from_utf8(changed.stdout)?
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+fn detect(root: &Path, baseline: Option<&str>) -> Result<Discovery> {
+    let changed = baseline
+        .map(|base| downstream_paths(root, base))
+        .transpose()?;
     let output = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -61,11 +124,23 @@ fn detect(root: &Path) -> Result<BTreeMap<&'static str, Vec<String>>> {
         .into_iter()
         .map(|name| (name, Vec::new()))
         .collect();
+    let selected = |path: &str| changed.as_ref().is_none_or(|paths| paths.contains(path));
+    let wgsl_config_tracked = paths.split('\0').any(|path| path == WGSL_CONFIG);
+    let config_changed = changed
+        .as_ref()
+        .map_or(wgsl_config_tracked, |paths| paths.contains(WGSL_CONFIG));
+    let mut tracked_wgsl = Vec::new();
     for path in paths.split('\0').filter(|path| !path.is_empty()) {
         let name = path.rsplit('/').next().ok_or("Missing source name")?;
         let extension = name.rsplit_once('.').map(|(_, ext)| ext);
         let language = extension.and_then(extension_language);
         if language.is_none() && extension.is_some_and(|ext| !ext.is_empty()) {
+            continue;
+        }
+        // WGSL compositions may need unmodified upstream fragments. Keep their
+        // complete tracked inventory separately; other inherited files need not
+        // even be opened to detect an extensionless shell shebang.
+        if !selected(path) && language != Some("wgsl") {
             continue;
         }
         let actual = root.join(path);
@@ -88,41 +163,76 @@ fn detect(root: &Path) -> Result<BTreeMap<&'static str, Vec<String>>> {
         } else {
             shell_script(&actual, &shell)?.then_some("shell")
         };
-        if let Some(language) = language {
+        if language == Some("wgsl") {
+            tracked_wgsl.push(path.to_owned());
+        }
+        if let Some(language) = language
+            && (selected(path) || (language == "wgsl" && config_changed))
+        {
             sources
                 .get_mut(language)
                 .ok_or("Unknown language")?
                 .push(path.to_owned());
         }
     }
-    Ok(sources)
+    // Deletions can invalidate composition references even when no selected
+    // WGSL file remains. A changed composition also requires a full recheck.
+    let validate_wgsl = config_changed
+        || !sources["wgsl"].is_empty()
+        || changed.as_ref().is_some_and(|paths| {
+            paths.iter().any(|path| {
+                Path::new(path)
+                    .extension()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .and_then(extension_language)
+                    == Some("wgsl")
+            })
+        });
+    Ok(Discovery {
+        sources,
+        tracked_wgsl,
+        wgsl_config_tracked,
+        validate_wgsl,
+    })
 }
 
-fn report(sources: &BTreeMap<&str, Vec<String>>) -> Value {
-    let mut report = json!({"format": 1});
+fn report(discovery: &Discovery) -> Value {
+    let sources = &discovery.sources;
+    let mut report = json!({"format": 1, "wgsl_tracked": discovery.tracked_wgsl, "wgsl_config_tracked": discovery.wgsl_config_tracked});
     for (name, paths) in sources {
         report[*name] = json!(paths);
         report[format!("has_{name}")] = json!(!paths.is_empty());
     }
     report["has_javascript"] =
         json!(!sources["javascript"].is_empty() || !sources["typescript"].is_empty());
+    report["has_wgsl"] = json!(discovery.validate_wgsl);
     report
 }
 
 pub fn detect_cli(root: &Path, args: &[String]) -> Result<()> {
+    let (baseline, args) = match args {
+        [flag, baseline, rest @ ..] if flag == "--upstream-baseline" => {
+            (Some(baseline.as_str()), rest)
+        }
+        [flag] if flag == "--upstream-baseline" => {
+            return Err("Missing upstream source baseline commit".into());
+        }
+        _ => (None, args),
+    };
     let (manifest, output) = match args {
         [manifest] => (manifest, None),
         [manifest, output] => (manifest, Some(output)),
-        _ => return Err("Expected MANIFEST [GITHUB_OUTPUT]".into()),
+        _ => return Err("Expected [--upstream-baseline COMMIT] MANIFEST [GITHUB_OUTPUT]".into()),
     };
-    let sources = detect(root)?;
-    let report = report(&sources);
+    let discovery = detect(root, baseline)?;
+    let report = report(&discovery);
     let mut file = File::create(manifest)?;
     serde_json::to_writer(&mut file, &report)?;
     writeln!(file)?;
+    let sources = &discovery.sources;
     if let Some(output) = output {
         let mut file = OpenOptions::new().create(true).append(true).open(output)?;
-        for (name, paths) in &sources {
+        for (name, paths) in sources {
             writeln!(file, "has_{name}={}", report[format!("has_{name}")])?;
             writeln!(file, "{name}_count={}", paths.len())?;
         }
@@ -130,7 +240,11 @@ pub fn detect_cli(root: &Path, args: &[String]) -> Result<()> {
     let counts = LANGUAGES
         .map(|name| format!("{name} {}", sources[name].len()))
         .join(", ");
-    println!("Tracked sources: {counts}");
+    if let Some(baseline) = baseline {
+        println!("Downstream sources relative to {baseline}: {counts}");
+    } else {
+        println!("Tracked sources: {counts}");
+    }
     Ok(())
 }
 
