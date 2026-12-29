@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: "auto chooses hosted Ubuntu for public callers and the registered local-ci runner for private callers; otherwise use a JSON-encoded runs-on selector."
+        description: "auto chooses hosted Ubuntu for public callers and the registered local-ci runner for private callers; public callers may use a JSON-encoded runs-on selector."
         required: false
         type: string
         default: auto
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   quarantine:
-    runs-on: ${{ inputs.runner == 'auto' && (github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-24.04') || fromJSON(inputs.runner) }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || (inputs.runner == 'auto' && 'ubuntu-24.04' || fromJSON(inputs.runner)) }}
     timeout-minutes: 35
     steps:
       - name: Check out caller

@@ -124,7 +124,7 @@ fn unsupported_jobs_mutable_pins_unknown_conditions_and_cycles_fail_closed() {
 fn canonical_merge_gate_uses_exact_completed_dependencies() -> Result<(), Box<dyn std::error::Error>>
 {
     let gate = r#"  gate:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     needs: [rust, quality]
     uses: SHARED_GATE
     with:
@@ -147,7 +147,7 @@ fn canonical_merge_gate_uses_exact_completed_dependencies() -> Result<(), Box<dy
         serde_json::json!({"quality":{"result":"success","outputs":{}},"rust":{"result":"success","outputs":{}}})
     );
     for invalid in [
-        gate.replace("always()", "true"),
+        gate.replace("!cancelled()", "true"),
         gate.replace("toJSON(needs)", "toJSON(github)"),
         gate.replace("[rust, quality]", "[rust, unknown]"),
     ] {
