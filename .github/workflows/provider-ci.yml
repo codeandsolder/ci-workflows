@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -450,6 +450,7 @@ jobs:
     needs: selection
     uses: ./.github/workflows/source-quality.yml
     with:
+      clone-regression: true
       shell-format: false
       python-quality: false
 
@@ -551,7 +552,7 @@ jobs:
       command: |
         cross_binary=$(bash languages/tools/install.sh cross "$RUNNER_TEMP/cross")
         export PATH="$(dirname "$cross_binary"):$PATH"
-        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge@sha256:2549888098dccd78864e5b271f4c813ad1880eeeca2f3275722e85037dc24ba1
+        export CROSS_TARGET_AARCH64_UNKNOWN_LINUX_GNU_IMAGE=ghcr.io/cross-rs/aarch64-unknown-linux-gnu:edge@sha256:a26134f59fbbe1e5ca5bbb855ab97eb8365de3d4c8a08efb2d6f6b475a79fd6a
         cd smoke-cache
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-a" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
         CARGO_TARGET_DIR="$RUNNER_TEMP/cross-target-b" cross test --target aarch64-unknown-linux-gnu --locked --offline --release
@@ -656,7 +657,7 @@ jobs:
   terminal:
     name: Provider CI
     needs: [selection, strict-rust, clone-gate, renovate-validator, build-test-archive, execute-test-shards, shared-provider-end-to-end, verify-reports, release-tier-skipped, prime, restore, cross-container, source-quality, candidate-source-quality, tool-bundle, portable-runtime]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     uses: codeandsolder/ci-workflows/.github/workflows/merge-gate.yml@5b72e3865937d6e85e9ea485af9d04ec83343c5f # ci-for-ci
     with:
       needs-json: ${{ toJSON(needs) }}

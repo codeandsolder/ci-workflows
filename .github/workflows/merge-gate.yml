@@ -18,7 +18,7 @@ permissions:
 jobs:
   gate:
     name: Verify expected job results
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
