@@ -7,6 +7,10 @@ inputs:
   manifest:
     description: Absolute path for JSON manifest (under runner.temp)
     required: true
+  upstream-baseline:
+    description: Optional full Git commit of the inherited upstream ancestor
+    required: false
+    default: ""
 outputs:
   has-java:
     value: ${{ steps.detect.outputs.has_java }}
@@ -44,7 +48,10 @@ runs:
       env:
         SOURCE_ROOT: ${{ inputs.source-root }}
         MANIFEST: ${{ inputs.manifest }}
+        UPSTREAM_BASELINE: ${{ inputs.upstream-baseline }}
       run: |
         set -euo pipefail
         cd -- "$SOURCE_ROOT"
-        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" detect-languages "$MANIFEST" "$GITHUB_OUTPUT"
+        args=()
+        if [[ -n "$UPSTREAM_BASELINE" ]]; then args+=(--upstream-baseline "$UPSTREAM_BASELINE"); fi
+        bash "$GITHUB_ACTION_PATH/../../../policy-wasm/host.sh" detect-languages "${args[@]}" "$MANIFEST" "$GITHUB_OUTPUT"

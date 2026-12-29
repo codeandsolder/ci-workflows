@@ -15,6 +15,12 @@ Optional workflow inputs:
 - javascript: false — skip Oxlint for an explicit JS/TS exception; this does not disable the ban.
 - shell: false, wgsl: false, java: false — skip a module when the caller already has equivalent native checks, not as an unrecorded lint exemption.
 
+### Maintained downstream forks
+
+Set `upstream-baseline` to the full commit ID of the inherited upstream ancestor. The workflow fetches history and verifies that the commit is reachable from the checked-out candidate. It checks the complete tracked downstream difference, not only files in the latest PR. Renamed destinations, changes outside a dedicated downstream directory and all new tracked sources are included; deletions are not passed to file-based linters. A missing, mutable, abbreviated or unrelated baseline is an error. When advancing upstream, update this reviewed pin to the new inherited ancestor. Leaving the input empty retains full-repository source quality for first-party projects.
+
+Every language analyzer consumes the same selected inventory. The separate default JavaScript prohibition continues to inspect the full tracked repository; a maintained fork that intentionally retains upstream JavaScript must explicitly opt out of that prohibition. WGSL additionally retains the complete tracked fragment inventory so a touched shader is validated together with its unchanged upstream dependencies. A changed composition file triggers revalidation of all remaining shaders; deletions trigger validation even when no selected WGSL file remains, so dangling composition references fail. Python Ruff and ty receive the selected manifest and verify that its entries are tracked regular files.
+
 The detector recognizes Bash/POSIX extensions and extensionless shell shebangs. ShellCheck cannot analyze Zsh; such scripts are still parsed by shfmt. Filenames with spaces are safe, and source paths are checked against the caller root. No untracked build outputs or injected provider source are analyzed.
 
 ## Assembled WGSL modules
