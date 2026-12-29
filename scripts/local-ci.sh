@@ -59,6 +59,11 @@ cleanup() {
 }
 trap cleanup EXIT
 export GITHUB_WORKSPACE="$root" RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary.md"
+# Acquire a single verified snapshot before launching parallel jobs. Keep the
+# versioned layout understood by older nested provider pins.
+wasmer_snapshot=$(bash "$provider/policy-wasm/wasmer.sh" --snapshot-local)
+wasmer_dir=${wasmer_snapshot%/bin/*}
+wasmer_leaf=${wasmer_dir##*/}
 bash "$planner" --module "$module" ci-plan plan "$base" "$head" "$branch" >"$scratch/plan.json"
 jq -c '{base,head,branch,jobs:[.jobs[]|{id,kind,ref}],skipped}' "$scratch/plan.json"
 for required in "$@"; do
@@ -465,6 +470,16 @@ local_ci_run_job() {
     id=$(jq -er .id <<<"$entry")
     kind=$(jq -er .kind <<<"$entry")
     export RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary.md"
+    # The job directory is new and not visible to its consumer until this
+    # callback continues. Reflink where available; never share a mutable inode.
+    local runtime="$scratch/$wasmer_leaf"
+    mkdir -p "$runtime/bin"
+    if [[ $(uname -s) == Linux ]]; then
+        cp --reflink=auto -- "$wasmer_snapshot" "$runtime/bin/"
+    else
+        cp -- "$wasmer_snapshot" "$runtime/bin/"
+    fi
+    cp -- "$wasmer_dir/verified.sha256" "$runtime/"
     export CARGO_BUILD_JOBS="$jobs"
     if [[ "$kind" == strict-rust ]]; then
         export CARGO_TARGET_DIR="$scratch/target" CARGO_BUILD_BUILD_DIR="$scratch/target"
@@ -520,6 +535,9 @@ local_ci_run_job() {
 
 local_ci_finish_job() {
     local entry=$1 job_directory=$2 status=$3 id
+    # The scheduler has reaped this job. Bound even non-reflink copies by
+    # active job count rather than the number of entries in a long plan.
+    rm -f -- "$job_directory/$wasmer_leaf/bin/${wasmer_snapshot##*/}" "$job_directory/$wasmer_leaf/verified.sha256" || return
     id=$(jq -er .id <<<"$entry") || return
     if [[ -f "$job_directory/summary.md" ]]; then
         cat "$job_directory/summary.md" >>"$scratch/summary.md" || return
