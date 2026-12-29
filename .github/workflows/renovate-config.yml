@@ -9,7 +9,7 @@ permissions:
 jobs:
   renovate-config:
     name: Validate Renovate configuration
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-26.04' }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-26.04' }} # renovate: github-runner
     timeout-minutes: 12
     steps:
       - name: Checkout caller repository
@@ -25,7 +25,7 @@ jobs:
           configs=(renovate.json)
           # Fleet presets live only in ci-workflows, not in consumer repos.
           # Validate every present config without changing the shared caller contract.
-          for preset in renovate-fleet.json renovate-ci-trust-root.json renovate-upstream-fork.json renovate-native-automerge.json; do
+          for preset in renovate-fleet.json renovate-ci-trust-root.json renovate-upstream-fork.json renovate-native-automerge.json renovate-hosted-runners.json; do
             if [[ -f "$preset" ]]; then
               configs+=("$preset")
             fi

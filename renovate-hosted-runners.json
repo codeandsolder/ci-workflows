@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Track GitHub-hosted runner labels hidden in matrices, reusable-workflow inputs, and expressions. Literal runs-on labels are managed natively.",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github\\/workflows\\/.*\\.ya?ml$/"],
+      "matchStrings": [
+        "(?<depName>ubuntu|macos|windows|xcode)-(?<currentValue>[0-9][0-9A-Za-z.-]*)[^\\r\\n]*? # renovate: github-runner"
+      ],
+      "datasourceTemplate": "github-runners",
+      "versioningTemplate": "docker",
+      "depTypeTemplate": "github-runner"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDatasources": ["github-runners"],
+      "groupName": "GitHub-hosted runner images",
+      "groupSlug": "github-hosted-runner-images"
+    }
+  ]
+}

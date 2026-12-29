@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   quarantine:
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || (inputs.runner == 'auto' && 'ubuntu-24.04' || fromJSON(inputs.runner)) }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || (inputs.runner == 'auto' && 'ubuntu-26.04' || fromJSON(inputs.runner)) }} # renovate: github-runner
     timeout-minutes: 35
     steps:
       - name: Check out caller

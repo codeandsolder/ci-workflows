@@ -1,6 +1,6 @@
 # Conditional language quality modules
 
-The reusable workflow .github/workflows/source-quality.yml uses one Linux X64 runner and the existing Git-index source detector. It runs only the modules whose sources are tracked in the caller, skipping all irrelevant language installation. Public callers use ubuntu-24.04; private callers use the established local-ci pool.
+The reusable workflow .github/workflows/source-quality.yml uses one Linux X64 runner and the existing Git-index source detector. It runs only the modules whose sources are tracked in the caller, skipping all irrelevant language installation. Public callers use the fleet-managed Ubuntu runner; private callers use the established local-ci pool.
 
 ## Pinning and defaults
 

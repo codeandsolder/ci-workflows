@@ -33,7 +33,7 @@ jobs:
 
   build:
     needs: compiler
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -89,7 +89,7 @@ jobs:
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" wasmer-darwin-x86_64.gz manifest.json --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --latest=false --title 'Wasmer 7.6.0 Intel macOS qualified runtime' \
-              --notes 'Built from the digest-pinned upstream 7.6.0 release and qualified on macos-15-intel.'
+              --notes 'Built from the digest-pinned upstream 7.6.0 release and qualified on a native Intel macOS runner.'
           fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" |
             jq -e --arg digest "sha256:$digest" '.immutable == true and .draft == false and any(.assets[]; .name == "wasmer-darwin-x86_64.gz" and .digest == $digest)'
