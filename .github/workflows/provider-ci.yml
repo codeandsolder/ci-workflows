@@ -104,7 +104,7 @@ jobs:
         if: ${{ (steps.classify.outputs.portable-policy == 'true' || steps.classify.outputs.sccache-smoke == 'true' || steps.classify.outputs.upstream-tracking-test == 'true' || steps.classify.outputs.renovate-policy-check == 'true' || steps.classify.outputs.rust-dependency-quality-smoke == 'true') }}
         with:
           toolchain: ${{ steps.compiler.outputs.channel }}
-          targets: wasm32-wasip1,x86_64-unknown-linux-musl
+          targets: wasm32-wasip1,wasm32-unknown-unknown,x86_64-unknown-linux-musl
           components: clippy,rustfmt
           select: "true"
       - name: Setup mandatory sccache
@@ -122,6 +122,7 @@ jobs:
         run: |
           bash .github/scripts/check-runner-routing.sh
           bash .github/scripts/test-public-cache-key.sh
+          bash .github/actions/configure-rustflags/test.sh
       - name: Test packaged authoritative test driver
         if: ${{ steps.classify.outputs.rust-test-impact-smoke == 'true' }}
         shell: bash
@@ -559,7 +560,7 @@ jobs:
         jq -es 'map(.stats.cache_hits.counts.Rust // 0) | add > 0' "$CODEANDSOLDER_CROSS_CACHE_CONTROL"/stats.*.json
 
   prime:
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.selection.outputs.sccache-smoke == 'true' }}
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.selection.outputs.sccache-smoke == 'true' }}
     needs: selection
     uses: ./.github/workflows/rust-sccache.yml
     with:
@@ -570,7 +571,7 @@ jobs:
       runner: ubuntu-24.04
 
   restore:
-    if: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') && needs.selection.outputs.sccache-smoke == 'true' }}
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.selection.outputs.sccache-smoke == 'true' }}
     needs: [selection, prime]
     uses: ./.github/workflows/rust-sccache.yml
     with:
@@ -674,8 +675,8 @@ jobs:
           ["shared-provider-end-to-end","${{ (needs.selection.outputs.rust-test-impact-smoke == 'false') && 'skipped' || 'success' }}"],
           ["verify-reports","${{ (needs.selection.outputs.rust-test-impact-smoke == 'false') && 'skipped' || 'success' }}"],
           ["release-tier-skipped","skipped"],
-          ["prime","${{ (needs.selection.outputs.sccache-smoke == 'false' || !(github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'skipped' || 'success' }}"],
-          ["restore","${{ ((needs.selection.outputs.sccache-smoke == 'false') || !(github.event_name != 'pull_request' && github.event_name != 'merge_group')) && 'skipped' || 'success' }}"],
+          ["prime","${{ (needs.selection.outputs.sccache-smoke == 'false' || !(github.event_name == 'push' || github.event_name == 'workflow_dispatch') || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) && 'skipped' || 'success' }}"],
+          ["restore","${{ (needs.selection.outputs.sccache-smoke == 'false' || !(github.event_name == 'push' || github.event_name == 'workflow_dispatch') || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) && 'skipped' || 'success' }}"],
           ["cross-container","${{ (needs.selection.outputs.sccache-smoke == 'false') && 'skipped' || 'success' }}"],
           ["source-quality","success"],
           ["candidate-source-quality","${{ (needs.selection.outputs.source-quality-smoke == 'false') && 'skipped' || 'success' }}"]

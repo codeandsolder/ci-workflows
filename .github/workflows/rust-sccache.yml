@@ -67,7 +67,7 @@ on:
         default: ""
         type: string
       rustflags:
-        description: "RUSTFLAGS for the caller; auto uses x86-64-v2 on X64 runners and no target-cpu override elsewhere"
+        description: "auto selects x86-64-v2 only for the native compiler target; cargo preserves Cargo defaults; other strings explicitly set global RUSTFLAGS"
         required: false
         default: "auto"
         type: string
@@ -186,7 +186,6 @@ jobs:
     env:
       RUST_COMPONENTS: ${{ inputs.rust-components }}
       RUST_TARGETS: ${{ inputs.rust-targets }}
-      RUSTFLAGS: ${{ inputs.rustflags }}
 
     steps:
       - name: Checkout caller repository
@@ -217,6 +216,7 @@ jobs:
             .github/actions/cargo-release-quarantine
             policy-wasm
             .github/actions/setup-sccache
+            .github/actions/configure-rustflags
             .github/actions/finalize-sccache
             .github/actions/resolve-rust-toolchain
           sparse-checkout-cone-mode: true
@@ -371,21 +371,6 @@ jobs:
           rust-toolchain: ${{ inputs.rust-toolchain }}
           validation-tier: ${{ inputs.validation-tier }}
 
-      - name: Resolve portable RUSTFLAGS
-        shell: bash
-        env:
-          REQUESTED_RUSTFLAGS: ${{ inputs.rustflags }}
-        run: |
-          set -euo pipefail
-          effective="$REQUESTED_RUSTFLAGS"
-          if [[ "$effective" == "auto" ]]; then
-            case "$RUNNER_ARCH" in
-              X64) effective="-C target-cpu=x86-64-v2" ;;
-              *) effective="" ;;
-            esac
-          fi
-          echo "RUSTFLAGS=$effective" >> "$GITHUB_ENV"
-
       - name: Install minimal Rust toolchain
         shell: bash
         env:
@@ -403,6 +388,12 @@ jobs:
           if [[ "$HAS_STRICT_SUITES" == true ]]; then
             rustup component add --toolchain "$RUST_TOOLCHAIN" clippy rustfmt
           fi
+
+      - name: Resolve target-aware Rust flags
+        uses: ./.ci-workflows/.github/actions/configure-rustflags
+        with:
+          rust-toolchain: ${{ steps.compiler.outputs.channel }}
+          rustflags: ${{ inputs.rustflags }}
 
       - name: Configure runner-local Cargo target
         shell: bash

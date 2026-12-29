@@ -411,14 +411,18 @@ rust_job() {
     # Hosted setup-sccache exposes both aliases to caller commands. Use
     # the existing managed compiler wrapper for C/C++ parity tools too.
     export SCCACHE_BIN="$RUSTC_WRAPPER"
-    flags=$(effective_rustflags "$(input rustflags)")
+    local compiler_host flag_assignment
+    compiler_host=$(rustc "+$RUSTUP_TOOLCHAIN" -vV | sed -n 's/^host: //p')
+    flag_assignment=$(bash "$shared/.github/actions/configure-rustflags/resolve.sh" "$(input rustflags)" "$compiler_host")
+    if [[ -n "$flag_assignment" ]]; then export "${flag_assignment?}"; fi
+    flags=$(bash "$shared/.github/actions/setup-sccache/flag-environment.sh" json)
     # Require one unambiguous routine native compiler configuration.
     if [[ -n "$native_context" ]]; then
         local context
         context=$(jq -cn --arg base "$base" --arg head "$head" --arg branch "$branch" \
-            --arg compiler "$RUSTUP_TOOLCHAIN" --arg flags "$flags" \
+            --arg compiler "$RUSTUP_TOOLCHAIN" --argjson flags "$flags" \
             --arg target "$CARGO_TARGET_DIR" --arg build "${CARGO_BUILD_BUILD_DIR:-}" \
-            '{base:$base,head:$head,branch:$branch,compiler:$compiler,rustflags:$flags,target_dir:$target,build_dir:$build}')
+            '{base:$base,head:$head,branch:$branch,compiler:$compiler,rustflags_env:$flags,target_dir:$target,build_dir:$build}')
         if [[ -f "$scratch/native-context.json" ]]; then
             [[ $(<"$scratch/native-context.json") == "$context" ]] || fail "conflicting routine native build contexts"
         else
@@ -428,7 +432,6 @@ rust_job() {
     prepare=$(input prepare-command)
     command=$(input command)
     [[ -n "$command" || -n "$changed_commands" || -n "$prepare" || -n "$STRICT_SUITES" || -n "$test_suites" || -n "$plain_suites" || -n "$native_action" ]] || fail "empty Rust validation operation"
-    export RUSTFLAGS="$flags"
     if [[ "$preflight" == true ]]; then
         [[ -z "$(input apt-packages)" ]] || fail "provision declared host packages before local CI"
         return

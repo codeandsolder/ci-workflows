@@ -1,0 +1,25 @@
+name: Configure target-aware Rust flags
+description: Resolve native CPU defaults without overriding foreign target configuration
+inputs:
+  rust-toolchain:
+    description: Installed compiler to use for the host target
+    required: true
+  rustflags:
+    description: auto for native x86-64-v2, cargo for Cargo defaults, otherwise explicit global flags
+    required: false
+    default: auto
+runs:
+  using: composite
+  steps:
+    - name: Configure Rust flags
+      shell: bash
+      env:
+        CI_RUSTFLAGS_POLICY: ${{ inputs.rustflags }}
+        CI_RUSTFLAGS_TOOLCHAIN: ${{ inputs.rust-toolchain }}
+      run: |
+        set -euo pipefail
+        host=$(rustup run "$CI_RUSTFLAGS_TOOLCHAIN" rustc -vV | sed -n 's/^host: //p')
+        assignment=$(bash "$GITHUB_ACTION_PATH/resolve.sh" "$CI_RUSTFLAGS_POLICY" "$host")
+        if [[ -n "$assignment" ]]; then
+          printf '%s\n' "$assignment" >> "$GITHUB_ENV"
+        fi

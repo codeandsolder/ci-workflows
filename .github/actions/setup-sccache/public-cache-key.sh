@@ -27,9 +27,12 @@ sccache_identity="$("${SCCACHE_PATH:-sccache}" --version)"
 sccache_binary=$(command -v "${SCCACHE_PATH:-sccache}")
 sccache_digest=$(sha256sum "$sccache_binary" | cut -d' ' -f1)
 semantic_hash="$(
-  printf '%s\0' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-$RUNNER_OS}" \
+  {
+    printf '%s\0' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-$RUNNER_OS}" \
     "${CACHE_RUST_TOOLCHAIN:-}" "$compiler_identity" "$effective_rustflags" \
-    "$sccache_identity" "$sccache_digest" "$CACHE_SIZE_MIB" | git -C "$repo_root" hash-object --stdin
+    "$sccache_identity" "$sccache_digest" "$CACHE_SIZE_MIB"
+    bash "$(dirname -- "$0")/flag-environment.sh" archive-extra
+  } | git -C "$repo_root" hash-object --stdin
 )"
 scope="${CACHE_SCOPE:-$GITHUB_WORKFLOW:$GITHUB_JOB}"
 if [[ "${CACHE_EXECUTION:-native}" == cross ]]; then
