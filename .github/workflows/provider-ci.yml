@@ -69,9 +69,6 @@ jobs:
         uses: ./.github/actions/no-javascript-test
       - uses: ./.github/actions/resolve-rust-toolchain
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-      - name: Enforce Rust CI sccache rules on provider workflows
-        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
-        uses: ./.github/actions/rust-ci-sccache-policy
       - name: Verify the checked-out workflow cancellation policy
         if: ${{ steps.classify.outputs.provider-checks == 'true' }}
         uses: ./.github/actions/workflow-concurrency-policy
@@ -143,6 +140,9 @@ jobs:
           path: ${{ runner.temp }}/ci-host-build/x86_64-unknown-linux-musl/release/ci-host
           if-no-files-found: ignore
           retention-days: 1
+      - name: Enforce Rust CI sccache rules on provider workflows
+        if: ${{ steps.classify.outputs.provider-checks == 'true' }}
+        uses: ./.github/actions/rust-ci-sccache-policy
       - name: Test tracker contract and observation gate
         if: ${{ steps.classify.outputs.upstream-tracking-test == 'true' }}
         run: |
