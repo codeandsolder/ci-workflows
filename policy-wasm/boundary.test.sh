@@ -26,22 +26,19 @@ write_files() {
 # The frozen independent corpus is the oracle; no policy implementation is
 # reproduced in the fixture.
 concurrency="$provider/fixtures/concurrency.json"
-jq -e '.format==1 and (.cases|length)==69 and ([.cases[]|select(.expected_errors|length==0)]|length)==28' "$concurrency"
-for kind in success failure; do
-    root="$scratch/concurrency-$kind"
+jq -e '.format==1 and (.cases|length)==71 and ([.cases[]|select(.expected_errors|length==0)]|length)==29' "$concurrency"
+checked=0
+while IFS= read -r fixture; do
+    root=$(mktemp -d "$scratch/concurrency.XXXXXXXX")
     mkdir -p "$root/.github/workflows"
-    if [[ $kind == success ]]; then
-        fixture=$(jq -c '[.cases[]|select(.expected_errors|length==0)][0]' "$concurrency")
-        status=0
-    else
-        fixture=$(jq -c '[.cases[]|select(.expected_errors|length>0)][0]' "$concurrency")
-        status=1
-    fi
+    status=$(jq -r 'if .expected_errors|length==0 then 0 else 1 end' <<< "$fixture")
+    checked=$((checked+1))
     jq '.files' <<< "$fixture" | write_files "$root/.github/workflows"
     expect "$status" run concurrency "$root"
     actual=$(jq -Rs '[split("\n")[]|select(startswith("- "))|ltrimstr("- ")|gsub("\\\\";"/")|sub(": invalid YAML:.*";": invalid YAML")]|sort' "$scratch/out")
     jq -e --argjson actual "$actual" '(.expected_errors|map(gsub("\\\\";"/")|sub(": invalid YAML:.*";": invalid YAML"))|sort)==$actual and (.expected_substring==null or (.expected_substring as $s|any($actual[];contains($s))))' <<< "$fixture"
-done
+done < <(jq -c '[.cases[]|select(.expected_errors|length==0)][0], [.cases[]|select(.expected_errors|length>0)][0], (.cases[]|select(.wasi_boundary==true))' "$concurrency")
+[[ $checked == 4 ]]
 cache="$provider/tests/golden/rust-ci-sccache.json"
 jq -e '.schema==1 and (.cases|length)==48 and ([.cases[]|select(.expected|length==0)]|length)==13' "$cache"
 for kind in success failure; do
