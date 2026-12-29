@@ -3,6 +3,10 @@ name: Shared source quality modules
 on:
   workflow_call:
     inputs:
+      upstream-baseline:
+        description: Optional full commit ID of the inherited upstream ancestor; check all downstream changes
+        type: string
+        default: ""
       clone-regression:
         description: Run the mandatory base-relative duplicate-code gate on this same runner
         type: boolean
@@ -47,6 +51,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: ${{ inputs.clone-regression }}
+          fetch-depth: ${{ inputs.upstream-baseline != '' && '0' || '1' }}
       - name: Checkout shared language modules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +84,7 @@ jobs:
         uses: ./.ci-workflows/.github/actions/detect-languages
         with:
           source-root: ${{ github.workspace }}
+          upstream-baseline: ${{ inputs.upstream-baseline }}
           manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Check tracked shell sources
         if: ${{ !cancelled() && steps.detect.outcome == 'success' && inputs.shell && steps.detect.outputs.has-shell == 'true' }}
@@ -96,6 +102,7 @@ jobs:
         uses: codeandsolder/rust-skills2/.github/actions/python-strict@7a0ec506ce7ff6980ceaba41314ef4df54803ebd # ci-policy
         with:
           ban-python-outside-ci: "false"
+          source-manifest: ${{ runner.temp }}/shared-quality-languages.json
       - name: Resolve quarantined compiler for WGSL
         id: wgsl-compiler
         if: ${{ success() && steps.detect.outcome == 'success' && inputs.wgsl && steps.detect.outputs.has-wgsl == 'true' }}
