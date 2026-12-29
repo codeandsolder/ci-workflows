@@ -88,7 +88,12 @@ impl Patterns {
             .any(|m| left_boundary(text, m.start(), label_char))
     }
 
-    fn cancels_all_prs(&self, value: Option<&str>, events: &BTreeSet<&str>) -> bool {
+    fn cancels_revisions(
+        &self,
+        value: Option<&str>,
+        events: &BTreeSet<&str>,
+        ref_type: &str,
+    ) -> bool {
         let Some(value) = value else { return false };
         if value == "true" {
             return true;
@@ -114,15 +119,20 @@ impl Patterns {
                     .replace('"', "'")
             })
             .collect();
-        let expected: BTreeSet<_> = events
-            .iter()
-            .map(|event| format!("github.event_name == '{event}'"))
-            .collect();
-        (expected.is_subset(&clauses)
+        // Recognize a literal branch-only push predicate, not arbitrary
+        // expressions. A check on tags, manual dispatches or merge groups
+        // must not masquerade as cancellation of superseded branch runs.
+        let branch_push = "github.event_name == 'push' && github.ref_type == 'branch'";
+        let covers = events.iter().all(|event| {
+            clauses.contains(&format!("github.event_name == '{event}'"))
+                || (*event == "push" && ref_type == "branch" && clauses.contains(branch_push))
+        });
+        (covers
             && clauses.iter().all(|clause| {
-                ["push", "pull_request", "pull_request_target"]
-                    .iter()
-                    .any(|event| clause == &format!("github.event_name == '{event}'"))
+                clause == branch_push
+                    || ["push", "pull_request", "pull_request_target"]
+                        .iter()
+                        .any(|event| clause == &format!("github.event_name == '{event}'"))
             }))
             || (events.len() == 1
                 && events.contains("pull_request")
@@ -289,7 +299,11 @@ fn validate_cancel<'node>(
     }
     if !relevant.is_empty() {
         validate_group(path, group, &events, &relevant, patterns, problems);
-        if !patterns.cancels_all_prs(field(concurrency, "cancel-in-progress"), &relevant) {
+        if !patterns.cancels_revisions(
+            field(concurrency, "cancel-in-progress"),
+            &relevant,
+            "branch",
+        ) {
             problems.push(format!("{path}: cancel-in-progress must cancel every PR revision (true or event-name PR-only condition)"));
         }
     }
@@ -305,9 +319,10 @@ fn validate_cancel<'node>(
         } else if relevant.is_empty() {
             problems.push(format!("{path}: concurrency.group must be nonempty"));
         }
-        if !patterns.cancels_all_prs(
+        if !patterns.cancels_revisions(
             field(concurrency, "cancel-in-progress"),
             &BTreeSet::from(["push"]),
+            "branch",
         ) {
             problems.push(format!(
                 "{path}: cancel-in-progress must cancel superseded branch pushes"
@@ -474,6 +489,27 @@ mod tests {
         let patterns = Patterns::new()?;
         let refs = patterns.references("${{ github.ref || 'github.sha' || other.github.run_id }}");
         assert_eq!(refs, BTreeSet::from(["github.ref".to_owned()]));
+        Ok(())
+    }
+
+    #[test]
+    fn branch_only_push_and_pull_request_truth_table() -> Result<(), regex::Error> {
+        let patterns = Patterns::new()?;
+        let expression = "${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}";
+        for (event, ref_type, expected) in [
+            ("pull_request", "branch", true),
+            ("push", "branch", true),
+            ("push", "tag", false),
+            ("workflow_dispatch", "branch", false),
+            ("merge_group", "branch", false),
+            ("pull_request_target", "branch", false),
+        ] {
+            assert_eq!(
+                patterns.cancels_revisions(Some(expression), &BTreeSet::from([event]), ref_type),
+                expected,
+                "{event}/{ref_type}"
+            );
+        }
         Ok(())
     }
 
