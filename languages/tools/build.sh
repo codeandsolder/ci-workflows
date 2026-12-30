@@ -92,7 +92,7 @@ release shfmt mvdan/sh v3.15.0 f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5
 release oxlint oxc-project/oxc oxlint_v1.100.0 accb79054af9ada953d475453ec1dc465cce36e07e8c7e2c2e32017fe20e87d0 'oxlint-x86_64-unknown-linux-gnu.tar.gz' oxlint:oxlint-x86_64-unknown-linux-gnu
 release actionlint rhysd/actionlint v1.7.12 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 'actionlint_{version}_linux_amd64.tar.gz' actionlint
 release cross cross-rs/cross v0.2.5 a486cefa6cb486971b97be321ea9dfc2e90c1979550295314a368f53fab6d588 'cross-x86_64-unknown-linux-musl.tar.gz' cross cross-util
-release cargo-nextest nextest-rs/nextest cargo-nextest-0.9.154 4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31 '{tag}-x86_64-unknown-linux-gnu.tar.gz' cargo-nextest
+release cargo-nextest nextest-rs/nextest cargo-nextest-0.9.155 57a03a92e0777006803c182d1008645f63970ee1a6ccba205f06ae9971d3ded3 '{tag}-x86_64-unknown-linux-gnu.tar.gz' cargo-nextest
 release cargo-llvm-cov taiki-e/cargo-llvm-cov v0.9.4 d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482 'cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz' cargo-llvm-cov
 release doppelscan CMaintz/doppelscan v0.10.0 75a52509dadd6438bc404c77284b979adaed40d831ecff3b81cb8d4f99632937 'doppelscan-{tag}-x86_64-unknown-linux-gnu.tar.gz' doppelscan
 release cargo-deny EmbarkStudios/cargo-deny 0.22.3 f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c 'cargo-deny-{tag}-x86_64-unknown-linux-musl.tar.gz' cargo-deny
