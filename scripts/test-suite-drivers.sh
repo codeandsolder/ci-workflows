@@ -62,3 +62,59 @@ FAIL_PHASE=preflight reject run preflight "$spec"
 printf '%s\n' '[{"name":"bad","cargo":["--lib"]}]' |
     reject bash "$provider/policy-wasm/run.sh" "$provider/policy-wasm/module.json" plain-suite-plan "$repo"
 echo 'Strict scope canonicalization, dependency selection, phase order, failure handling and plan cleanup: PASS'
+
+# Plain-suite metadata lifetime: a managed frontend may claim a truly empty
+# target but must not claim caller files. Mock only the Cargo command boundary.
+mkdir "$scratch/plain-bin" "$scratch/plain-target"
+cat > "$scratch/plain-bin/cargo" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1:$2" in
+nextest:list)
+    metadata=$(readlink "/proc/$$/fd/1")
+    printf '%s\n' "$metadata" > "$TEST_METADATA"
+    [[ $metadata != "$CARGO_TARGET_DIR/"* && $(stat -c '%a' "$metadata") == 600 ]]
+    [[ -z $(find "$CARGO_TARGET_DIR" -mindepth 1 -maxdepth 1 -print -quit) ]]
+    printf 'list\n' >> "$TEST_LOG"
+    printf '{"metadata":"test"}\n'
+    [[ $FAIL_STAGE != list ]]
+    ;;
+nextest:run)
+    [[ $3 == --binaries-metadata && $4 == "$(cat "$TEST_METADATA")" ]]
+    [[ $(cat "$4") == '{"metadata":"test"}' && $(stat -c '%a' "$4") == 600 ]]
+    case " $* " in
+        *' --run-ignored default '*) phase=ordinary ;;
+        *' --run-ignored only '*) phase=ignored ;;
+        *) exit 2 ;;
+    esac
+    printf '%s\n' "$phase" >> "$TEST_LOG"
+    [[ $FAIL_STAGE != "$phase" ]]
+    ;;
+test:--doc)
+    [[ -s $(cat "$TEST_METADATA") ]]
+    printf 'doctests\n' >> "$TEST_LOG"
+    [[ $FAIL_STAGE != doctests ]]
+    ;;
+*) exit 2 ;;
+esac
+MOCK
+chmod 700 "$scratch/plain-bin/cargo"
+run_plain_metadata() {
+    local failure=$1 expected=$2 rc=0
+    : > "$TEST_LOG"
+    rm -f -- "$scratch/plain-metadata"
+    PATH="$scratch/plain-bin:$PATH" CARGO_TARGET_DIR="$scratch/plain-target" \
+        CARGO_BUILD_BUILD_DIR="$scratch/plain-target" RUSTC_WRAPPER=sccache \
+        TEST_METADATA="$scratch/plain-metadata" FAIL_STAGE="$failure" \
+        bash "$provider/scripts/run-plain-test-suite.sh" 'test(=ignored)' \
+            2 --locked --workspace --locked --workspace || rc=$?
+    [[ $(cat "$TEST_LOG") == "$expected" ]]
+    [[ -s "$scratch/plain-metadata" && ! -e $(cat "$scratch/plain-metadata") ]]
+    [[ -z $(find "$scratch/plain-target" -mindepth 1 -maxdepth 1 -print -quit) ]]
+    if [[ -z $failure ]]; then [[ $rc == 0 ]]; else [[ $rc != 0 ]]; fi
+}
+run_plain_metadata '' $'list\nordinary\nignored\ndoctests'
+run_plain_metadata list 'list'
+run_plain_metadata ordinary $'list\nordinary\nignored\ndoctests'
+run_plain_metadata doctests $'list\nordinary\nignored\ndoctests'
+echo 'Plain-suite isolated metadata, mode, graph reuse and cleanup on success/failure: PASS'
