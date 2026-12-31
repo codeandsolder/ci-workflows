@@ -14,7 +14,9 @@ cargo_args=("$@")
 : "${CARGO_TARGET_DIR:?isolated Cargo target directory required}"
 export CARGO_BUILD_WARNINGS=deny
 mkdir -p "$CARGO_TARGET_DIR"
-metadata=$(mktemp "$CARGO_TARGET_DIR/.nextest-binaries.XXXXXXXX")
+# The managed frontend may claim only a genuinely empty target. The
+# inventory is local to this suite and must not prepopulate that target.
+metadata=$(mktemp /tmp/.nextest-binaries.XXXXXXXX)
 trap 'rm -f -- "$metadata"' EXIT
 # Reuse CLI Cargo configuration (especially target runners) for execution.
 configs=()
