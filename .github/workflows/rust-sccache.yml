@@ -74,7 +74,7 @@ on:
       runner:
         description: GitHub-hosted runner used by public repositories
         required: false
-        default: "ubuntu-24.04"
+        default: "ubuntu-26.04" # renovate: github-runner
         type: string
       timeout-minutes:
         description: Job timeout

@@ -83,7 +83,7 @@ script parser.
 
 ## Two-tier Rust CI and stale-run cancellation
 
-The standard lane uses `rust-sccache.yml` with the repository's fleet-approved dated nightly and Linux (`ubuntu-24.04` for public repos, an existing `local-ci` host-managed Linux x64 runner for private repos) on every PR and default-branch push.
+The standard lane uses `rust-sccache.yml` with the repository's fleet-approved dated nightly and Linux (the fleet-managed Ubuntu runner for public repos, an existing `local-ci` host-managed Linux x64 runner for private repos) on every PR and default-branch push.
 
 The default `rustflags: auto` sets `-C target-cpu=x86-64-v2` only on X64 runners; other architectures get no CPU override. Explicit `rustflags` are passed through unchanged. Cross-compilation from an X64 runner to another architecture must explicitly set `rustflags: ""` or its own target-appropriate flags. sccache keys use the resolved effective flags, not the `auto` placeholder.
 
@@ -482,7 +482,7 @@ See [Unified Rust test suites](.github/actions/rust-test-impact/README.md) for
 the schema, feature/target separation and subprocess profiling requirements.
 
 The Cargo release-age quarantine's `runner` input defaults to `auto`:
-public repositories use `ubuntu-24.04`, private repositories use the same
+public repositories use the fleet-managed Ubuntu runner, private repositories use the same
 registered `local-ci` pool as the shared Rust and strict workflows. Specialized
 callers may still supply an explicit JSON-encoded runner selector.
 
@@ -684,7 +684,7 @@ and `[check]` in the caller's config **cannot weaken the centralized policy**.
 ### Operation and verification
 
 The gate fetches the PR base SHA (or `push.before`) without full history, using
-`ubuntu-24.04` for public repositories or existing `local-ci` Linux X64 runners
+the fleet-managed Ubuntu runner for public repositories or existing `local-ci` Linux X64 runners
 for private ones. Its scanner is downloaded as a SHA256-verified pinned release
 into the job's temporary directory. No Rust compiler cache is involved. The
 policy classifier requires Python 3.11+ and only its standard library.
@@ -922,3 +922,14 @@ receive the key. A missing key fails closed. Keep the existing atomic lease,
 fork-history archive and quarantine; a failed check or concurrent base update
 must never be published. First-party repositories retain normal branch
 protection without a deploy-key exception.
+
+### Hosted runner image updates
+
+Literal GitHub Actions `runs-on` labels use Renovate's native GitHub Actions manager.
+For a versioned hosted label inside a matrix, reusable-workflow input/default,
+or runner-routing expression, put the label on a single line and end that line
+with `# renovate: github-runner`. The fleet's hosted-runner preset extracts it
+using the same `github-runners` datasource and architecture-preserving Docker
+versioning as the native manager. Do not mark self-hosted runner labels.
+When a matrix label is also used in a condition, prefer a stable architecture
+or purpose field instead of repeating an OS version.

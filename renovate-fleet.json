@@ -4,7 +4,8 @@
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests",
-    "github>codeandsolder/ci-workflows:renovate-ci-trust-root"
+    "github>codeandsolder/ci-workflows:renovate-ci-trust-root",
+    "github>codeandsolder/ci-workflows:renovate-hosted-runners"
   ],
   "dependencyDashboard": true,
   "minimumReleaseAge": null,

@@ -13,7 +13,7 @@ selector=$(awk '/^[[:space:]]*runs-on:/ {sub(/^[[:space:]]*/, ""); print; exit}'
 for invariant in 'id-token: write' "github.repository == 'codeandsolder/ci-workflows'" "github.ref == 'refs/heads/main'" "github.event_name == 'workflow_dispatch'"; do
     [[ $canary == *"$invariant"* ]]
 done
-[[ $workflow == *'default: "ubuntu-24.04"'* ]]
+[[ $workflow =~ default:\ \"ubuntu-[0-9]+\.[0-9]+\" ]]
 # shellcheck disable=SC2016 # Literal Actions expression.
 for invariant in 'if [[ "${{ github.event.repository.private }}" == "true" ]]' mode=private-local-garage mode=public-actions '[[ -x /usr/local/libexec/sccache-client ]]' '[[ -S /run/host-sccache/sccache.sock && -x /usr/local/bin/sccache ]]' 'SCCACHE_START_SERVER=0 SCCACHE_NO_AUTO_START_SERVER=1'; do
     [[ $setup == *"$invariant"* ]]

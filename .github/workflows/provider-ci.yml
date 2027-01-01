@@ -405,7 +405,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, windows-2025]
+        os:
+          - macos-26 # renovate: github-runner
+          - macos-26-intel # renovate: github-runner
+          - windows-2025 # renovate: github-runner
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -573,7 +576,7 @@ jobs:
         cargo test --release --locked --offline --manifest-path smoke-cache/Cargo.toml
       sccache-cache-scope: smoke-release
       rustflags: "auto"
-      runner: ubuntu-24.04
+      runner: ubuntu-26.04 # renovate: github-runner
 
   restore:
     if: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') && needs.selection.outputs.sccache-smoke == 'true' }}
@@ -589,7 +592,7 @@ jobs:
         fi
       sccache-cache-scope: smoke-release
       rustflags: "auto"
-      runner: ubuntu-24.04
+      runner: ubuntu-26.04 # renovate: github-runner
 
   release-tier-skipped:
     if: ${{ needs.selection.outputs.sccache-smoke == 'true' }}

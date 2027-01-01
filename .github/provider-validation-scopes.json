@@ -68,6 +68,7 @@
     "renovate.json",
     "renovate-ci-trust-root.json",
     "renovate-fleet.json",
+    "renovate-hosted-runners.json",
     "renovate-upstream-fork.json",
     "renovate-native-automerge.json",
     "scripts/test-fleet-transport.sh",

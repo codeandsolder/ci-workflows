@@ -44,7 +44,7 @@ permissions:
 jobs:
   source-quality:
     name: Auto-detected source quality
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","Linux","X64","local-ci"]') || 'ubuntu-26.04' }} # renovate: github-runner
     timeout-minutes: 45
     steps:
       - name: Checkout caller source
